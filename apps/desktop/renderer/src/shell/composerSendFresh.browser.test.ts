@@ -104,6 +104,29 @@ async function openComposer(t: TestContext, discoveryMode: 'ready' | 'hold' | 'f
 }
 
 test(
+  'deferred composer focus leaves typing in a newly opened command dialog',
+  { skip: !browserAvailable },
+  async (t) => {
+    const { page, editor, errors } = await openComposer(t);
+    await page.clock.install();
+    await page.evaluate(() => window.dispatchEvent(new Event('kodax-space.focus-textarea')));
+    assert.equal(await editor.evaluate((el) => document.activeElement === el), true);
+    await page.evaluate(() => {
+      const dialog = document.createElement('dialog');
+      dialog.append(document.createElement('input'));
+      document.body.append(dialog);
+      dialog.show();
+      dialog.querySelector('input')!.focus();
+    });
+    await page.keyboard.type('org.');
+    await page.clock.fastForward(250);
+    await page.keyboard.type('example');
+    assert.equal(await page.locator('dialog input').inputValue(), 'org.example');
+    assert.deepEqual(errors, []);
+  },
+);
+
+test(
   'Enter right after a paste sends the pasted text, not the draft from the last render',
   { skip: !browserAvailable },
   async (t) => {

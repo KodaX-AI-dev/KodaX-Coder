@@ -683,7 +683,13 @@ export function BottomBar(): JSX.Element {
   const skillActive = !!skill.draft && (!skill.draft.operationId || !!skill.draft.sending);
 
   function focusComposerSoon(): void {
-    const focusNow = (): void => textareaRef.current?.focus({ preventScroll: true });
+    // The composer may still be hidden while a Skill closes. Respect any later focus choice.
+    const origin = document.activeElement;
+    const focusNow = (): void => {
+      const active = document.activeElement;
+      if (active !== origin && active !== document.body) return;
+      textareaRef.current?.focus({ preventScroll: true });
+    };
     focusNow();
     requestAnimationFrame(focusNow);
     window.setTimeout(focusNow, 50);
