@@ -1,0 +1,179 @@
+import { expect, test } from '@playwright/test';
+import { callSdkPeer } from './sdk-peer.js';
+import {
+  createLocalSdkProvider,
+  currentSdkSession,
+  launchRealSdkSpace,
+  sendSdkPrompt,
+  readSdkHistoryPage,
+  waitSdkIdle,
+} from './sdk-provider-fixture.js';
+import type { SpaceInstance } from './fixtures.js';
+import {
+  isProductItemPreview,
+  readProductItemText,
+} from '../../apps/desktop/renderer/src/lib/productItemContent.js';
+
+test.setTimeout(150_000);
+
+function trackRendererFailures(space: SpaceInstance): string[] {
+  const errors: string[] = [];
+  space.page.on('pageerror', (error) => errors.push(error.message));
+  space.page.on('console', (message) => {
+    if (message.type() === 'error' && /React error|Maximum update depth/.test(message.text()))
+      errors.push(message.text());
+  });
+  return errors;
+}
+
+async function completePrompt(
+  space: SpaceInstance,
+  provider: Awaited<ReturnType<typeof createLocalSdkProvider>>,
+  prompt: string,
+  expected = `SDK_REPLY:${prompt}`,
+): Promise<void> {
+  await sendSdkPrompt(space, prompt);
+  await expect.poll(() => provider.requests, { timeout: 30000 }).toContain(prompt);
+  await expect(space.page.getByTestId('conversation-stream')).toContainText(expected, {
+    timeout: 30000,
+  });
+  await waitSdkIdle(space, await currentSdkSession(space));
+}
+
+async function slash(space: SpaceInstance, sessionId: string, name: string, args: string[]) {
+  const result = await space.page.evaluate(
+    (input) => window.kodaxSpace!.invoke('slash.exec', input),
+    { sessionId, name, args },
+  );
+  expect(result.ok, JSON.stringify(result)).toBe(true);
+  if (!result.ok) throw new Error(result.error.message);
+  expect(result.data.ok, JSON.stringify(result.data)).toBe(true);
+  return result.data;
+}
+
+test('goals are stored in the published Host and model default clears its override across UI reload', async () => {
+  const provider = await createLocalSdkProvider();
+  const { space, projectRoot, providerId } = await launchRealSdkSpace(
+    `followup-goal-${Date.now()}`,
+    provider.url,
+  );
+  const errors = trackRendererFailures(space);
+  try {
+    const draft = await space.page.evaluate(
+      (input) => window.kodaxSpace!.invoke('session.create', input),
+      { projectRoot, provider: providerId, surface: 'code' as const },
+    );
+    if (!draft.ok) throw new Error(draft.error.message);
+    // The Host accepts a goal before the first Run without synthesizing an input.
+    const draftId = draft.data.sessionId;
+    await slash(space, draftId, 'goal', ['Before first message']);
+    expect(
+      (await callSdkPeer(space, 'session.goal.get', { sessionId: draftId })).goal,
+    ).toMatchObject({
+      objective: 'Before first message',
+      status: 'active',
+    });
+    expect(provider.requests).toEqual([]);
+    await slash(space, draftId, 'goal', ['clear']);
+    await completePrompt(space, provider, 'FOLLOWUP_GOAL_SEED');
+    const id = await currentSdkSession(space);
+    await waitSdkIdle(space, id);
+    await slash(space, id, 'goal', ['Persisted followup goal', '--tokens', '4000']);
+    await slash(space, id, 'goal', ['pause']);
+    await slash(space, id, 'model', ['default']);
+    const { goal } = await callSdkPeer(space, 'session.goal.get', { sessionId: id });
+    const { settings } = await callSdkPeer(space, 'session.settings.get', { sessionId: id });
+    expect(goal).toMatchObject({
+      objective: 'Persisted followup goal',
+      status: 'paused',
+      tokenBudget: 4000,
+    });
+    expect(settings.model).toBeUndefined();
+    expect(settings.repoIntelligenceMode).toBe('off');
+    // The repo-intel gate sets only the mode. The v2 Host omits unset trace overrides.
+    expect(settings.repoIntelligenceTrace).toBeUndefined();
+    const auto = await space.page.evaluate(
+      (sessionId) =>
+        window.kodaxSpace!.invoke('session.setPermissionMode', { sessionId, mode: 'auto' }),
+      id,
+    );
+    expect(auto.ok).toBe(true);
+    await completePrompt(space, provider, 'FOLLOWUP_AFTER_MODEL_DEFAULT');
+    await waitSdkIdle(space, id);
+    const live = await space.page.evaluate(
+      (sessionId) => window.kodaxSpace!.invoke('session.liveSnapshot', { sessionId }),
+      id,
+    );
+    if (!live.ok) throw new Error(live.error.message);
+    expect(live.data.lastTerminalRun?.phase).toBe('completed');
+    expect(provider.requestModels.at(-1)).toBe('space-e2e-model');
+    await space.page.reload();
+    await space.page
+      .getByTestId('sidebar-session-row')
+      .filter({ hasText: 'FOLLOWUP_GOAL_SEED' })
+      .first()
+      .click();
+    const status = await slash(space, id, 'goal', ['status']);
+    expect(status.message).toContain('Persisted followup goal');
+    expect(status.message).toContain('paused');
+    await slash(space, id, 'goal', ['clear']);
+    expect((await slash(space, id, 'goal', ['status'])).message).toContain('No goal set');
+    expect(errors).toEqual([]);
+  } finally {
+    await space.close();
+    await provider.close();
+  }
+});
+
+test('published beta.1 oversized history remains visible with its full Unicode body after reload', async () => {
+  const provider = await createLocalSdkProvider();
+  const { space } = await launchRealSdkSpace(`followup-large-${Date.now()}`, provider.url);
+  const errors = trackRendererFailures(space);
+  try {
+    await completePrompt(space, provider, 'FOLLOWUP_LARGE_HISTORY', 'FOLLOWUP_LARGE_TAIL');
+    const id = await currentSdkSession(space);
+    await waitSdkIdle(space, id);
+    const page = await readSdkHistoryPage(space, id);
+    // The oversized reply arrives as a preview; its whole body reads through Host cursors.
+    const large = page.productItems?.find(
+      (item) => item.type === 'assistant' && isProductItemPreview(item, 'text'),
+    );
+    if (!large) throw new Error('The oversized reply is not a preview');
+    const full = await readProductItemText(large, async (cursor) => {
+      const reply = await space.page.evaluate(
+        (input) => window.kodaxSpace!.invoke('session.productItem', input),
+        { sessionId: id, itemId: large.id, part: 'text' as const, ...(cursor ? { cursor } : {}) },
+      );
+      if (!reply.ok) throw new Error(reply.error.message);
+      return reply.data;
+    });
+    expect(full.startsWith('FOLLOWUP_LARGE_HEAD')).toBe(true);
+    expect(full.endsWith('FOLLOWUP_LARGE_TAIL')).toBe(true);
+    await space.page.reload();
+    await space.page
+      .getByTestId('sidebar-session-row')
+      .filter({ hasText: 'FOLLOWUP_LARGE_HISTORY' })
+      .first()
+      .click();
+    await expect(space.page.getByTestId('conversation-stream')).toContainText(
+      'FOLLOWUP_LARGE_TAIL',
+      { timeout: 30000 },
+    );
+    await expect
+      .poll(
+        async () =>
+          (await space.page.getByTestId('conversation-stream').innerText()).includes(
+            '中🙂abcdef'.repeat(30_000),
+          ),
+        { timeout: 30000 },
+      )
+      .toBe(true);
+    const body = await space.page.getByTestId('conversation-stream').innerText();
+    expect(body).toContain('FOLLOWUP_LARGE_HEAD');
+    expect(body).not.toContain('�');
+    expect(errors).toEqual([]);
+  } finally {
+    await space.close();
+    await provider.close();
+  }
+});

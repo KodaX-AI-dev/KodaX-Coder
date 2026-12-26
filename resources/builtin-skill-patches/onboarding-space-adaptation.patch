@@ -1,0 +1,44 @@
+diff --git a/SKILL.md b/SKILL.md
+index 98a45db7..61c9afbb 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -4,20 +4,28 @@ description: Generate an onboarding checklist and first-week plan for a new hire
+ argument-hint: "<new hire name and role>"
+ ---
+ 
++## Space 适配（2026-09-08）
++
++使用当前会话已有资料和实际可用工具，按用户语言及篇幅交付。工具类别不是授权；不能假设CRM、HRIS、日历写入或全库检索已接入。缺少工具时用用户材料继续并说明缺口。外发、邀约、账号开通和系统变更须有用户明确要求及真实工具结果，草稿不能写成已执行。下面的示例是模板，不是事实；短追问不重复完整访谈。
++
++先核对入职日期、工作日安排、角色和已有制度，不假设当地周末、节假日或部门时区。日程是建议，不能伪称邀请已发出、设备已采购或账号已开通。账号仅列所需最小权限及审批责任人，不收集密码或替用户开权。公司制度、培训时长、导师人选未知则标待确认；30/60/90天目标按岗位设计可观察成果，不擅自承诺生产权限或独立上线。明确每项负责人/依赖/完成证据，首日与首周适度排期，保留正常工作和答疑时间。
++
+ # /onboarding
+ 
+-> If you see unfamiliar placeholders or need to check which tools are connected, see [CONNECTORS.md](../../CONNECTORS.md).
++工具可用性遵循本文件 Space 适配。
+ 
+ Generate a comprehensive onboarding plan for a new team member.
+ 
+ ## Usage
+ 
+ ```
+-/onboarding $ARGUMENTS
++根据用户本次入职需求制定计划
+ ```
+ 
+ ## What I Need From You
+ 
++复用已给出的信息，只询问影响本次计划的缺口。下面的姓名、角色和时间字段按需求填写；模板固定时刻只是示例，以实际工作日、时区、岗位与制度安排。
++
+ - **New hire name**: Who's starting?
+ - **Role**: What position?
+ - **Team**: Which team are they joining?
+@@ -95,7 +103,7 @@ If **~~knowledge base** is connected:
+ - Pull the team's existing onboarding checklist to customize
+ 
+ If **~~calendar** is connected:
+-- Create Day 1 calendar events and Week 1 meeting invites automatically
++- Draft proposed Day 1 and Week 1 schedules. Create invitations only when explicitly requested and supported by the authorized tool.
+ 
+ ## Tips
+ 

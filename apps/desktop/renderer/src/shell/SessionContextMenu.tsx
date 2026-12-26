@@ -1,0 +1,163 @@
+import type { SessionMeta } from '@kodax-space/space-ipc-schema';
+import { confirmDeleteSession } from '../lib/deleteSession.js';
+import { performHistoryTurnAction } from '../lib/historyTurnAction.js';
+import { openDirectory } from '../lib/openPath.js';
+import { useAppStore } from '../store/appStore.js';
+import { useI18n } from '../i18n/I18nProvider.js';
+import { pushToast } from '../store/toastStore.js';
+import { toggleSessionFlagPersisted } from '../store/sessionFlagSync.js';
+import { SidebarContextMenu, type SidebarContextMenuItem } from './SidebarContextMenu.js';
+import {
+  ARCHIVED_SESSION_CONTEXT_MENU_GROUPS,
+  SESSION_CONTEXT_MENU_GROUPS,
+  type SessionContextMenuActionId,
+} from './sidebarContextMenuModel.js';
+
+interface SessionContextMenuProps {
+  readonly session: SessionMeta;
+  readonly x: number;
+  readonly y: number;
+  readonly onClose: () => void;
+  readonly onStartRename: () => void;
+}
+
+export function SessionContextMenu({
+  session,
+  x,
+  y,
+  onClose,
+  onStartRename,
+}: SessionContextMenuProps): JSX.Element {
+  const { t } = useI18n();
+  const flags = useAppStore((state) => state.sessionFlags[session.sessionId]);
+  const toggleFlag = useAppStore((state) => state.toggleSessionFlag);
+
+  async function copyText(value: string, successMessage: string): Promise<void> {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+      await navigator.clipboard.writeText(value);
+      pushToast(successMessage, 'success', 1400);
+    } catch {
+      pushToast(t('fileActions.copyFailed'), 'error');
+    }
+  }
+
+  async function onFork(): Promise<void> {
+    onClose();
+    return performHistoryTurnAction(session, 'fork', { kind: 'latest' }, t);
+  }
+
+  async function onDelete(): Promise<void> {
+    onClose();
+    // 统一流程：确认 + 在途守卫 + "删除中"反馈 + 收起动画后移除（见 lib/deleteSession.ts）。
+    await confirmDeleteSession(session.sessionId, session.title ?? session.sessionId.slice(-8), t);
+  }
+
+  const actions: Record<SessionContextMenuActionId, SidebarContextMenuItem> = {
+    'pin-session': {
+      id: 'pin-session',
+      label: flags?.pinnedAt !== undefined ? t('menu.session.unpin') : t('menu.session.pin'),
+      onSelect: () => {
+        void toggleSessionFlagPersisted(
+          session.sessionId,
+          'pinned',
+          t('sidebar.sessionFlagSaveFailed'),
+        );
+        onClose();
+      },
+    },
+    'rename-session': {
+      id: 'rename-session',
+      label: t('menu.session.rename'),
+      onSelect: onStartRename,
+    },
+    'toggle-session-unread': {
+      id: 'toggle-session-unread',
+      label: flags?.unread ? t('menu.session.markRead') : t('menu.session.markUnread'),
+      onSelect: () => {
+        toggleFlag(session.sessionId, 'unread');
+        onClose();
+      },
+    },
+    'open-session-folder': {
+      id: 'open-session-folder',
+      label: t('menu.session.openInFileManager'),
+      onSelect: () => {
+        onClose();
+        void openDirectory(session.projectRoot, session.projectRoot);
+      },
+    },
+    'copy-working-directory': {
+      id: 'copy-working-directory',
+      label: t('menu.session.copyWorkingDirectory'),
+      onSelect: () => {
+        onClose();
+        void copyText(session.projectRoot, t('menu.session.workingDirectoryCopied'));
+      },
+    },
+    'copy-session-id': {
+      id: 'copy-session-id',
+      label: t('menu.session.copySessionId'),
+      onSelect: () => {
+        onClose();
+        void copyText(session.sessionId, t('menu.session.sessionIdCopied'));
+      },
+    },
+    'continue-in-new-session': {
+      id: 'continue-in-new-session',
+      label: t('menu.session.continueInNewTask'),
+      onSelect: () => void onFork(),
+    },
+    'archive-session': {
+      id: 'archive-session',
+      label: t('menu.session.archive'),
+      onSelect: () => {
+        void toggleSessionFlagPersisted(
+          session.sessionId,
+          'archived',
+          t('sidebar.sessionFlagSaveFailed'),
+        );
+        onClose();
+      },
+    },
+    'unarchive-session': {
+      id: 'unarchive-session',
+      label: t('menu.session.unarchive'),
+      onSelect: () => {
+        void toggleSessionFlagPersisted(
+          session.sessionId,
+          'archived',
+          t('sidebar.sessionFlagSaveFailed'),
+        );
+        onClose();
+      },
+    },
+    'delete-session': {
+      id: 'delete-session',
+      label: t('menu.session.delete'),
+      danger: true,
+      onSelect: () => void onDelete(),
+    },
+  };
+
+  const menuGroups: readonly (readonly SessionContextMenuActionId[])[] =
+    flags?.archivedAt !== undefined
+      ? ARCHIVED_SESSION_CONTEXT_MENU_GROUPS
+      : SESSION_CONTEXT_MENU_GROUPS;
+  const groups = menuGroups.map((group) => group.map((actionId) => actions[actionId]));
+
+  return (
+    <SidebarContextMenu
+      x={x}
+      y={y}
+      ariaLabel={t('menu.session.actions', {
+        title: session.title ?? session.sessionId.slice(-8),
+      })}
+      groups={groups}
+      onClose={onClose}
+      width={208}
+      estimatedHeight={330}
+      testId="session-context-menu"
+    />
+  );
+}

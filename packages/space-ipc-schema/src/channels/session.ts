@@ -1,0 +1,1442 @@
+// Session lifecycle channels — FEATURE_003.
+//
+// Renderer → main 是 request/response（invoke）：create / send / cancel / list / delete
+//
+// Session.send 不直接返回 LLM 输出——它只是 ACK"我已接受并把这条 prompt 排进 session"。
+
+import { z } from 'zod';
+import { partnerExpertSnapshotSchema, spaceExpertRefSchema } from './partner-expert.js';
+import {
+  partnerConnectorSelectionsSchema,
+  partnerConnectorSnapshotsSchema,
+} from './partner-connector.js';
+import { partnerKnowledgeScopeSchema } from './partner-knowledge.js';
+import { spaceRuntimeRunStopReceiptSchema } from './runtime.js';
+
+// ---- Reasoning effort ----
+// The SDK intentionally exposes provider-specific string efforts. Keep the IPC
+// boundary bounded and token-only, but do not freeze Space to today's built-ins.
+// quick/balanced/deep remain valid persisted legacy aliases.
+export const reasoningModeSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1)
+  .max(32)
+  .regex(/^[a-z][a-z0-9_-]*$/);
+export type ReasoningMode = z.infer<typeof reasoningModeSchema>;
+
+// ---- Permission mode — 对齐 KodaX REPL canonical profiles ----
+// 起因 + 决策记录见 docs/ADR/ADR-005-permission-mode-canonical.md
+//
+// **canonical 4 profiles**（与 KodaX 0.7.96 FEATURE_297 对齐）：
+//   - 'plan'         只规划，所有 mutating 工具 hard-block (planModeBlockCheck 拦下)
+//   - 'accept-edits' sandbox-first；仅在已证明的 host boundary 请求用户确认
+//   - 'auto'         sandbox-first；仅在 host boundary 由 Auto[LLM] review
+//   - 'full-access'  直接 host 执行，但仍受 Exec Policy 约束
+//
+// **alpha.0/.1 旧 enum 已 deprecated**：
+//   - 'plan-mode'          → 'plan'
+//   - 'ask-permissions'    → 'accept-edits' (KodaX 没有"问每次"独立 mode)
+//   - 'bypass-permissions' → 'full-access'
+//   - 'accept-edits'       → 'accept-edits' (不变)
+//
+// 注意：当前 desktop sessions 仅 in-memory (host Map)，**无持久化文件**，故未实现
+// migrateLegacyPermissionMode 迁移函数——zod 在 IPC 边界直接拒绝旧 enum 值。
+// 未来若 F033 引入 ~/.kodax/sessions/ 持久化加载，再补迁移函数 + 单测。
+export const permissionModeSchema = z.enum(['plan', 'accept-edits', 'auto', 'full-access']);
+export type PermissionMode = z.infer<typeof permissionModeSchema>;
+
+// Space 统一使用 AMA（Adaptive Multi-Agent，0.7.72 起 AMAW 已并入 AMA）。
+// 协议保留 'sa' 以读取历史数据并兼容旧请求。
+export const agentModeSchema = z.enum(['ama', 'sa']);
+export type AgentMode = z.infer<typeof agentModeSchema>;
+
+// ---- Surface (F045 Partner 批次地基) ----
+//
+// 工作面：'code' = Coder（编码），'partner' = Partner（文档/协作）。与 renderer
+// 的 store/surface.ts 的 Surface 联合**值对齐**（'code' | 'partner'）。
+//
+// 持久化语义：写盘时把 surface 值原样写进 KodaX SDK 的 session tag（consumer 私有
+// 自由字符串）——surface 'code'→tag 'code'，'partner'→tag 'partner'。
+// 反推（mapper）：tag==='partner' ? 'partner' : 'code'。故历史无 tag 的 session 自然
+// 归 Coder（向后兼容），tag 损坏/未知值也保守归 Coder。
+// list 侧不把 tag 下推给 SDK（仍按 projectRoot+scope 拉），mapper 反推 surface 后由
+// main 端 filter——避开"自维护索引 + all-fetch 致 session 列不全"的历史回退坑（②B）。
+const surfaceSchema = z.enum(['code', 'partner']);
+export type Surface = z.infer<typeof surfaceSchema>;
+
+// Historical Host records can carry either tag. New desktop requests belong to this product.
+export const DESKTOP_SURFACE: Surface = 'code';
+const desktopSurface = surfaceSchema.refine((value): boolean => value === DESKTOP_SURFACE);
+
+// ---- Provider ID (review F008 C2-sec)
+//
+// SDK custom provider names are broader than kebab-case. Space accepts a
+// conservative token charset here; main still checks the provider exists.
+//
+// 限制 providerId 字符集到合法 token——避免任意字符串混进 ManagedSession.provider 字段
+// （`../../etc/passwd`、`%00injected`、`<script>` 等）。允许：
+//   - built-ins such as 'anthropic' and 'zhipu-coding'
+//   - Space-generated custom ids such as 'custom_0123456789abcdef'
+//   - SDK config custom names using letters, numbers, dot, underscore, colon, and dash
+const providerIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/, {
+  message: 'providerId must be a provider token',
+});
+
+// ---- 尺寸上限：防 IPC 通道被超大 payload 拖垮（DoS / 内存炸） ----
+//
+// MAX_PROMPT_BYTES: 1 MB——比常见编辑器粘贴 + 整文件投喂的上限宽松，足以承载真实
+//   "把这 N 个文件分析一下" 类 prompt。再大需要先切片。
+// MAX_TEXT_CHUNK:  256 KB——单条 text_delta/thinking_delta 上限。LLM 流式返回里
+//   每个 chunk 通常只有几十到几千字节，256 KB 留一个数量级缓冲。
+// MAX_TOOL_RESULT: 512 KB——tool_result.content 比 text_delta 大一档：
+//   `cat` 一个文件、`grep` 一片代码、http response body 都走这里。再大该工具
+//   应该 truncate（KodaX 内核已经做这个）；schema 层兜底拒绝异常巨大值。
+export const MAX_PROMPT_BYTES = 1_048_576;
+const MAX_PARTNER_PROMPT_OVERLAY_BYTES = 131_072;
+const MAX_TEXT_CHUNK = 262_144;
+const MAX_TOOL_RESULT = 524_288;
+export const MAX_TOOL_PROGRESS = 65_536;
+
+// ---- Session metadata（list/create 返回） ----
+//
+// title 是可选——session 刚创建时为空，第一次 send 后由 host 用 prompt 头 50 字填一个临时值；
+// FEATURE_006/008 时再升级成用 cheap LLM 总结成 ≤ 8 字。
+// 用户可通过 session.setTitle 手工覆盖。
+//
+// FEATURE_033 in-memory fork 字段：
+//   parentSessionId    — 仅 fork 出来的 child 有；root 不带
+//   forkPointTurnIdx   — fork 时 source 的 turn idx（仅 child 有）
+// KodaX SDK 0.7.42 持久化 API ready 后这两个字段会同时改由 SDK 注入。
+const sessionMetaSchema = z.object({
+  partnerExpert: partnerExpertSnapshotSchema.nullable().optional(),
+  partnerConnectors: partnerConnectorSnapshotsSchema.optional(),
+  sessionId: z.string().min(1),
+  projectRoot: z.string().min(1),
+  /** Absent for a saved Session whose provider is unknown and no default is configured. */
+  provider: providerIdSchema.optional(),
+  reasoningMode: reasoningModeSchema,
+  /** F033 fork child 才有；root session 不带。*/
+  parentSessionId: z.string().min(1).optional(),
+  /** F033 fork 时 source 的 turn idx (>= 0)。*/
+  forkPointTurnIdx: z.number().int().nonnegative().optional(),
+  /**
+   * 缺省 'accept-edits'：日常文本编辑直接应用；shell 优先走 sandbox，只有已证明
+   * 的 host boundary 才请求确认。用户可显式选择 Auto[LLM] 或 Full Access。
+   */
+  permissionMode: permissionModeSchema.default('accept-edits'),
+  /** 会话元数据可保留旧值，后续执行统一使用 AMA。 */
+  agentMode: agentModeSchema.default('ama'),
+  /**
+   * F045: 工作面归属（Coder / Partner）。session 创建时定死，持久化为 SDK session tag。
+   * 缺省 'code'——无 tag 的历史 session 归 Coder（向后兼容）。决定它出现在哪个面的列表。
+   */
+  surface: surfaceSchema.default('code'),
+  title: z.string().max(256).optional(),
+  createdAt: z.number().int().nonnegative(),
+  lastActivityAt: z.number().int().nonnegative(),
+  /** SDK canonical conversation time; metadata/Run recovery must not advance it. */
+  lastMessageAt: z.number().int().nonnegative().optional(),
+  /** Renderer-only optimistic input time, retained independently of SDK/metadata time. */
+  lastLocalInputAt: z.number().int().nonnegative().optional(),
+  /**
+   * 用户消息条数。来源：
+   *   - persisted session: SDK listSessions summary 的 msgCount（落盘权威值）
+   *   - in-flight session: in-memory userMessages buffer 长度
+   * 可选（向后兼容旧 IPC client）；缺省时 dashboard 退回 in-memory 累加。
+   *
+   * 让 WelcomeDashboard 重启 Space 后也能显示真实历史 Messages 数，无需逐一打开
+   * 每个 session 触发 history restore。零额外 I/O：SDK 已经 fast-path 缓存 summary。
+   */
+  msgCount: z.number().int().nonnegative().optional(),
+  /**
+   * Model alias（如 'deepseek-v4-pro'）。可选——in-flight session 用户 /model 设过才有；
+   * 没设时 fallback 到 provider.defaultModel；persisted session 当前 SDK summary 不暴露
+   * 此字段，留空让 dashboard fallback 到 provider 维度统计。
+   */
+  model: z.string().max(128).optional(),
+  /**
+   * Whether provider/model came from the Space sidecar or from current defaults
+   * because this legacy session predates runtime identity persistence.
+   * In-flight sessions omit the field because their runtime is authoritative.
+   */
+  runtimeMetadataSource: z.enum(['persisted', 'current-default-fallback']).optional(),
+});
+
+// ---- Invoke: session.create ----
+export const sessionCreateChannel = {
+  name: 'session.create',
+  direction: 'invoke',
+  input: z.object({
+    partnerExpert: spaceExpertRefSchema.optional(),
+    partnerConnectors: partnerConnectorSelectionsSchema.optional(),
+    projectRoot: z.string().min(1),
+    provider: providerIdSchema,
+    /**
+     * 生效 model（renderer 用 resolveActiveModel 解析后带上）。可选——缺省走 provider 默认。
+     * 显式带上让 SDK 应用该 model 的 per-model 能力（如真实 contextWindow），避免默认模型下
+     * SDK 兜底小窗口导致过早压缩（2026-06-15 用户复报）。
+     */
+    model: z.string().min(1).max(128).optional(),
+    reasoningMode: reasoningModeSchema.optional(),
+    permissionMode: permissionModeSchema.optional(),
+    /** 兼容旧客户端传值，Space 创建会话时统一使用 AMA。 */
+    agentMode: agentModeSchema.optional(),
+    surface: desktopSurface.optional().transform((value): Surface | undefined => value ?? DESKTOP_SURFACE),
+    /**
+     * Host-only temporary session marker. Ephemeral sessions may run through the
+     * normal SDK stream, but they are hidden from restored user session lists
+     * until explicitly promoted.
+     */
+    ephemeral: z.boolean().optional(),
+  }),
+  output: z.object({
+    partnerExpert: partnerExpertSnapshotSchema.nullable().optional(),
+    partnerConnectors: partnerConnectorSnapshotsSchema.optional(),
+    sessionId: z.string().min(1),
+    createdAt: z.number().int().nonnegative(),
+    reasoningMode: reasoningModeSchema,
+    permissionMode: permissionModeSchema,
+    agentMode: agentModeSchema,
+  }),
+} as const;
+
+// ---- Input artifact (OC-31 v0.1.9, image-paste / drag-drop) ----
+//
+// 透传给 KodaX SDK 的 KodaXContextOptions.inputArtifacts；SDK 会用
+// buildPromptMessageContent(prompt, artifacts) 把每个 image 转成 multimodal
+// content block ({type:'image', path, mediaType}) 拼到 user message。
+//
+// `path`: main 端写到 pending temp sandbox 的绝对路径；session.send 接受前由 main
+//          复制到 <KODAX_HOME>/space/session-attachments/<sid>/。
+//          ── renderer 不能传任意路径，path 必须是 clipboard.saveImage IPC 返回的
+//          ── 受信任值；schema 只做长度兜底，main 会做路径/realpath 边界校验。
+// `mediaType`: Space saveImage currently persists PNG/JPEG/WEBP. KodaX 0.7.56
+//          also defines image/gif for direct SDK path artifacts; keep GIF as a
+//          later Space persistence/preview follow-up.
+// `source`: KodaX 0.7.56 artifact source union. Older callers that omit it keep
+//          the legacy user-inline default. Current emitters are 'clipboard' (paste),
+//          'drag-drop', and 'file-picker'. Every image emitter sends bytes through
+//          clipboard.saveImage, so `path` stays inside the main-owned sandbox enforced
+//          by assertArtifactPathInClipboardSandbox. A picker path must never be
+//          forwarded directly as an image artifact.
+const inputArtifactSourceSchema = z.enum(['user-inline', 'clipboard', 'drag-drop', 'file-picker']);
+export const inputVideoMediaTypeSchema = z.enum([
+  'video/mp4',
+  'video/mpeg',
+  'video/quicktime',
+  'video/x-msvideo',
+  'video/x-flv',
+  'video/webm',
+  'video/x-ms-wmv',
+  'video/3gpp',
+]);
+export type InputVideoMediaType = z.infer<typeof inputVideoMediaTypeSchema>;
+const inputArtifactSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('image'),
+    path: z.string().min(1).max(4096),
+    mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+    source: inputArtifactSourceSchema.default('user-inline'),
+  }),
+  z.object({
+    kind: z.literal('video'),
+    path: z.string().min(1).max(4096),
+    mediaType: inputVideoMediaTypeSchema,
+    source: inputArtifactSourceSchema.default('user-inline'),
+  }),
+]);
+export type InputArtifact = z.infer<typeof inputArtifactSchema>;
+
+const SESSION_ATTACHMENT_PREVIEW_URL_RE =
+  /^app:\/\/space\/session-attachment\/[A-Za-z0-9_-]{32,128}\?variant=(?:thumbnail|original)$/;
+
+export function isSessionAttachmentPreviewUrl(value: string): boolean {
+  return SESSION_ATTACHMENT_PREVIEW_URL_RE.test(value);
+}
+
+const sessionAttachmentPreviewUrlSchema = z
+  .string()
+  .min(1)
+  .max(512)
+  .refine(isSessionAttachmentPreviewUrl, 'invalid Session attachment preview URL');
+
+const sessionImageAttachmentBaseSchema = z.object({
+  id: z.string().min(1).max(128),
+  kind: z.literal('image'),
+  label: z.string().min(1).max(256).optional(),
+  bytes: z
+    .number()
+    .int()
+    .positive()
+    .max(6 * 1024 * 1024)
+    .optional(),
+});
+const sessionImageMediaTypeSchema = z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+
+export const sessionImageAttachmentSchema = z.discriminatedUnion('status', [
+  sessionImageAttachmentBaseSchema.extend({
+    status: z.literal('available'),
+    mediaType: sessionImageMediaTypeSchema,
+    thumbnailUrl: sessionAttachmentPreviewUrlSchema,
+    previewUrl: sessionAttachmentPreviewUrlSchema,
+  }),
+  sessionImageAttachmentBaseSchema.extend({
+    status: z.literal('missing'),
+    mediaType: sessionImageMediaTypeSchema.optional(),
+  }),
+  sessionImageAttachmentBaseSchema.extend({
+    status: z.literal('unsupported'),
+    mediaType: sessionImageMediaTypeSchema.optional(),
+  }),
+]);
+export type SessionImageAttachment = z.infer<typeof sessionImageAttachmentSchema>;
+
+/** SDK display items cross IPC without rebuilding their identity, content, or order. */
+export const sessionProductItemSchema = z
+  .object({
+    id: z.string().min(1).max(4096),
+    type: z.enum([
+      'user',
+      'assistant',
+      'thinking',
+      'info',
+      'error',
+      'event',
+      'hint',
+      'sidecar',
+      'system',
+      'tool',
+    ]),
+    text: z.string().max(16 * 1024 * 1024),
+    inputId: z.string().max(4096).optional(),
+    /** Every input merged into this user message, head (inputId) first; only when merged. */
+    inputIds: z.array(z.string().max(4096)).max(500).optional(),
+    /** SDK v2 `state`: `draft` is still being written (live), `committed` is settled. */
+    outputState: z.enum(['draft', 'committed']).optional(),
+    textOffset: z.number().int().nonnegative().optional(),
+    totalTextLength: z
+      .number()
+      .int()
+      .nonnegative()
+      .max(16 * 1024 * 1024)
+      .optional(),
+    timestamp: z.number().finite().optional(),
+    endedAt: z.number().finite().optional(),
+    sourceRunId: z.string().max(4096).optional(),
+    icon: z.string().max(128).optional(),
+    noticeCode: z.string().max(64).optional(),
+    attachments: z
+      .array(
+        z.object({
+          kind: z.enum(['image', 'video']),
+          path: z.string().max(32768),
+          mediaType: z.string().max(256).optional(),
+        }),
+      )
+      .max(32)
+      .optional(),
+    imageAttachments: z.array(sessionImageAttachmentSchema).max(32).optional(),
+    tool: z
+      .object({
+        callId: z.string().max(4096),
+        name: z.string().max(512),
+        status: z.enum(['running', 'success', 'error', 'cancelled', 'awaiting_approval']),
+        inputText: z
+          .string()
+          .max(16 * 1024 * 1024)
+          .optional(),
+        totalInputLength: z
+          .number()
+          .int()
+          .nonnegative()
+          .max(16 * 1024 * 1024)
+          .optional(),
+        /** The full tool output is saved and readable with `part: 'output'`. */
+        outputSaved: z.literal(true).optional(),
+        progress: z.string().max(MAX_TOOL_PROGRESS).optional(),
+        startedAt: z.number().finite().optional(),
+        endedAt: z.number().finite().optional(),
+      })
+      .optional(),
+  })
+  .strict();
+
+export const sessionProductViewSchema = z
+  .object({
+    sessionId: z.string().min(1),
+    runtimeId: z.string().min(1),
+    /** SDK v2 view epoch. A different epoch replaces the whole transcript (rewind, branch, Host restart). */
+    epoch: z.string().min(1).max(256),
+    revision: z.number().int().nonnegative(),
+    activity: z
+      .object({
+        runId: z.string(),
+        reasoning: z
+          .object({
+            providerRequestId: z.string().optional(),
+            provider: z.string(),
+            model: z.string(),
+            requestedEffort: z.string(),
+            sentEffort: z.string().optional(),
+            verified: z.boolean(),
+            fallbacks: z.array(
+              z.object({
+                effort: z.string().optional(),
+                reason: z.enum([
+                  'profile',
+                  'unsupported-effort',
+                  'unsupported-parameter',
+                  'cached-rejection',
+                ]),
+              }),
+            ),
+          })
+          .optional(),
+        streaming: z
+          .discriminatedUnion('kind', [
+            z.object({
+              kind: z.literal('thinking'),
+              providerRequestId: z.string(),
+              itemId: z.string(),
+              charCount: z.number().nonnegative(),
+              estimatedTokenCount: z.number().nonnegative().optional(),
+            }),
+            z.object({
+              kind: z.literal('tool-input'),
+              providerRequestId: z.string(),
+              toolName: z.string(),
+              callId: z.string().optional(),
+              charCount: z.number().nonnegative().optional(),
+              estimatedTokenCount: z.number().nonnegative().optional(),
+            }),
+          ])
+          .optional(),
+        /** The root Agent's latest context size; a worker's reading is never carried. */
+        context: z
+          .object({
+            tokenCount: z.number().nonnegative(),
+            tokenSource: z.enum(['api', 'estimate']),
+          })
+          .optional(),
+      })
+      .optional(),
+    items: z.array(sessionProductItemSchema).max(150),
+  })
+  .strict()
+  .superRefine((view, ctx) => {
+    if (new Set(view.items.map((item) => item.id)).size !== view.items.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'SDK display item IDs must be unique in a current view',
+        path: ['items'],
+      });
+    }
+  });
+export type SessionProductItem = z.infer<typeof sessionProductItemSchema>;
+export type SessionProductView = z.infer<typeof sessionProductViewSchema>;
+
+const sessionWorkModeStateSchema = z.object({
+  locked: z.boolean(),
+  /** The Host's opaque settings revision; it has no order. */
+  revision: z.string().min(1),
+  workMode: z.enum(['agent', 'coding']),
+  toolMode: z.enum(['direct', 'script']),
+});
+export const sessionWorkModeChannel = {
+  name: 'session.workMode',
+  direction: 'invoke',
+  input: z.object({ sessionId: z.string().min(1) }),
+  output: sessionWorkModeStateSchema,
+} as const;
+export const sessionSetWorkModeChannel = {
+  name: 'session.setWorkMode',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    workMode: z.enum(['agent', 'coding']),
+    expectedRevision: z.string().min(1),
+  }),
+  output: sessionWorkModeStateSchema,
+} as const;
+export const sessionSetToolModeChannel = {
+  name: 'session.setToolMode',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    toolMode: z.enum(['direct', 'script']),
+    expectedRevision: z.string().min(1),
+  }),
+  output: sessionWorkModeStateSchema,
+} as const;
+
+export const sessionProductSnapshotChannel = {
+  name: 'session.productSnapshot',
+  direction: 'invoke',
+  input: z.object({ sessionId: z.string().min(1) }),
+  output: sessionProductViewSchema.nullable(),
+} as const;
+export const sessionProductChangedChannel = {
+  name: 'session.productChanged',
+  direction: 'push',
+  payload: sessionProductViewSchema,
+} as const;
+export const sessionProductItemChannel = {
+  name: 'session.productItem',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    itemId: z.string().min(1).max(4096),
+    part: z.enum(['text', 'input', 'output']).default('text'),
+    /** Opaque continuation from the previous chunk of the same item. */
+    cursor: z.string().min(1).max(4096).optional(),
+  }),
+  /** null: the item is gone. `changed`: it was rewritten since `cursor`; read it again from the start. */
+  output: z
+    .union([
+      z.object({
+        text: z.string().max(16 * 1024 * 1024),
+        total: z.number().int().nonnegative(),
+        nextCursor: z.string().min(1).max(4096).optional(),
+      }),
+      z.object({ changed: z.literal(true) }),
+    ])
+    .nullable(),
+} as const;
+export const sessionProductSearchChannel = {
+  name: 'session.productSearch',
+  direction: 'invoke',
+  input: z.object({ sessionId: z.string().min(1), query: z.string().min(1).max(4096) }),
+  output: z.object({
+    /** `itemId` is a search position for `session.history` `around`, not a transcript item id. */
+    hits: z.array(
+      z.object({
+        itemId: z.string(),
+        role: z.enum(['user', 'assistant']),
+        at: z.number().optional(),
+        snippet: z.string(),
+      }),
+    ),
+  }),
+} as const;
+
+const attachmentPathSchema = z.object({
+  kind: z.enum(['file', 'directory']),
+  /** Exact absolute path returned by Electron for the user-selected entry. */
+  path: z.string().min(1).max(4096),
+});
+export type InputArtifactSource = z.infer<typeof inputArtifactSourceSchema>;
+
+const sessionSendQueueModeSchema = z.enum(['interrupt', 'after-turn']);
+export type SessionSendQueueMode = z.infer<typeof sessionSendQueueModeSchema>;
+
+const sessionSendRejectionReasonSchema = z.enum([
+  'stale_run',
+  'unsupported_capability',
+  'image_input_unsupported',
+  'video_input_unsupported',
+  'interrupt_window_closed',
+  'session_data_changed',
+  'session_recovering',
+  'session_recovery_stalled',
+  'session_history_unavailable',
+  'cancelled_before_admission',
+  'skill_requires_idle',
+  'skill_not_found',
+  'skill_multiple_references',
+  'skill_fork_unsupported',
+  'skill_blocked',
+  'skill_preparation_failed',
+]);
+export type SessionSendRejectionReason = z.infer<typeof sessionSendRejectionReasonSchema>;
+
+// ---- Invoke: session.send ----
+export const sessionWithdrawInputChannel = {
+  name: 'session.withdrawInput',
+  direction: 'invoke',
+  input: z
+    .object({ sessionId: z.string().min(1).max(128), inputId: z.string().min(1).max(256) })
+    .strict(),
+  // `conflict`: the SDK refused the take-back because the input was already delivered,
+  // dropped with its Run, or (steer) lost with a Host restart.
+  output: z.union([
+    z
+      .object({
+        text: z.string().max(16 * 1024 * 1024),
+        attachments: z.array(sessionImageAttachmentSchema).max(32),
+      })
+      .strict(),
+    z.object({ conflict: z.literal(true) }).strict(),
+  ]),
+} as const;
+
+export const sessionSendChannel = {
+  name: 'session.send',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    prompt: z.string().min(1).max(MAX_PROMPT_BYTES),
+    /** Stable across an ambiguous IPC retry so Runtime admission remains exactly-once. */
+    operationId: z.string().min(1).max(128).optional(),
+    partnerPromptOverlay: z.string().min(1).max(MAX_PARTNER_PROMPT_OVERLAY_BYTES).optional(),
+    /**
+     * Non-image attachments keep a file:// link in the visible user message,
+     * while these native OS paths are supplied to the model through a prompt
+     * overlay. This prevents drive-letter/UNC/POSIX paths from being guessed
+     * back from a display URL.
+     */
+    attachmentPaths: z.array(attachmentPathSchema).max(32).optional(),
+    partnerRetrievalScope: partnerKnowledgeScopeSchema.optional(),
+    /** OC-31 v0.1.9 image paste/drag-drop. 上限 8 张/turn —— 防 DoS；UI 同步限制。 */
+    artifacts: z.array(inputArtifactSchema).max(8).optional(),
+    /** Renderer-side guardrail: the main process rejects the send if the
+     * resolved session does not still belong to this displayed project.
+     * Optional for backward compatibility; not used as an authority source.
+     */
+    expectedProjectRoot: z.string().min(1).max(4096).optional(),
+    /** Reject messages addressed to a different desktop product. */
+    expectedSurface: desktopSurface.optional(),
+    /**
+     * Only matters when the session already has a running turn.
+     * - interrupt: enqueue into SDK main-thread queue for next safe mid-turn drain.
+     * - after-turn: hold in Space's per-session queue until the running turn settles.
+     */
+    queueMode: sessionSendQueueModeSchema.default('interrupt'),
+  }),
+  output: z.discriminatedUnion('accepted', [
+    z.object({
+      // 只是 ACK"已排进 session 队列"——真正结果走 Runtime live projection
+      accepted: z.literal(true),
+      /**
+       * When a turn is already running, RealKodaXSession accepts the prompt into
+       * the requested queue mode instead of starting a concurrent run.
+       * queued=true means the prompt is queued; queueId identifies that queue item.
+       * queued=false means a run was started immediately.
+       */
+      queued: z.boolean().optional(),
+      queueId: z.string().min(1).max(128).optional(),
+      queueMode: sessionSendQueueModeSchema.optional(),
+      /** Exact fresh Runtime Run admitted for an immediate send. */
+      runId: z.string().min(1).max(128).optional(),
+      /** Main-issued, path-free preview capabilities for accepted image artifacts. */
+      attachments: z.array(sessionImageAttachmentSchema).max(8).optional(),
+    }),
+    z.object({
+      /** Factual Runtime business rejection. The prompt was not accepted or persisted. */
+      accepted: z.literal(false),
+      reason: sessionSendRejectionReasonSchema,
+      queueMode: sessionSendQueueModeSchema,
+    }),
+  ]),
+} as const;
+
+// ---- Invoke: session.cancel ----
+export const sessionCancelChannel = {
+  name: 'session.cancel',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    /** Exact visible Runtime Run. When present, Stop must never retarget a successor. */
+    runId: z.string().min(1).max(128).optional(),
+    /** Reuse this identity and Run binding after an ambiguous cancellation response. */
+    requestId: z.string().min(1).max(128).optional(),
+    /** Retry an unresolved request with the same identity, even after its Run becomes terminal. */
+    retry: z.enum(['accepted', 'unconfirmed']).optional(),
+  }),
+  output: z
+    .object({
+      /** True only when cancellation/interruption is already authoritative. */
+      cancelled: z.boolean(),
+      /** Present for Runtime-backed Runs, including unknown Stop outcomes. */
+      stop: spaceRuntimeRunStopReceiptSchema.optional(),
+    })
+    .strict(),
+} as const;
+
+// ---- Invoke: session.pauseRun ---- (G01: FEATURE_326 atomic-boundary pause)
+export const sessionPauseRunChannel = {
+  name: 'session.pauseRun',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    runId: z.string().min(1).max(256),
+    reason: z.string().max(1024).optional(),
+  }),
+  output: z
+    .object({
+      ok: z.boolean(),
+      phase: z.string().min(1).max(64).optional(),
+    })
+    .strict(),
+} as const;
+
+// ---- Invoke: session.resumeRun ---- (G01: FEATURE_326 resume paused run)
+export const sessionResumeRunChannel = {
+  name: 'session.resumeRun',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    runId: z.string().min(1).max(256),
+  }),
+  output: z
+    .object({
+      ok: z.boolean(),
+      phase: z.string().min(1).max(64).optional(),
+    })
+    .strict(),
+} as const;
+
+// ---- Invoke: session.stopBackground ---- (G02: stop one or all background shells)
+export const sessionStopBackgroundChannel = {
+  name: 'session.stopBackground',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    shellId: z.string().min(1).max(64).optional(),
+  }),
+  output: z
+    .object({
+      stopped: z.number().int().nonnegative(),
+    })
+    .strict(),
+} as const;
+
+export const sessionReadBackgroundLogChannel = {
+  name: 'session.readBackgroundLog',
+  direction: 'invoke',
+  input: z.object({ sessionId: z.string().min(1).max(256), shellId: z.string().min(1).max(64) }).strict(),
+  output: z.object({ text: z.string().max(65_536), truncated: z.boolean() }).strict(),
+} as const;
+
+export const sessionScheduleItemSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    prompt: z.string().min(1).max(10_000),
+    cron: z.string().min(1).max(256).optional(),
+    next: z.number().int(),
+  })
+  .strict();
+
+export type SessionScheduleItemT = z.infer<typeof sessionScheduleItemSchema>;
+
+// ---- Invoke: session.listSchedules ---- (G02: list Host session schedules)
+export const sessionListSchedulesChannel = {
+  name: 'session.listSchedules',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+  }),
+  output: z
+    .object({
+      items: z.array(sessionScheduleItemSchema).max(256),
+    })
+    .strict(),
+} as const;
+
+// ---- Invoke: session.deleteSchedule ---- (G02: revoke a Host session schedule)
+export const sessionDeleteScheduleChannel = {
+  name: 'session.deleteSchedule',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    scheduleId: z.string().min(1).max(64),
+  }),
+  output: z
+    .object({
+      deleted: z.boolean(),
+    })
+    .strict(),
+} as const;
+
+// ---- Invoke: session.list ----
+//
+// 可选 projectRoot 过滤——左抽屉切换项目时拉本项目下的 session。
+// 不传则返回所有 session。
+export const sessionListChannel = {
+  name: 'session.list',
+  direction: 'invoke',
+  input: z
+    .object({
+      projectRoot: z.string().min(1).max(4096).optional(),
+      surface: desktopSurface.optional(),
+      /** 最近列表默认 200；全量会话选择器可按需扩大，仍受主进程硬上限保护。 */
+      limit: z.number().int().min(1).max(50_000).optional(),
+      /** F149: 只返回这些 sessionId（置顶区补齐最近窗口外的置顶任务）；给出时忽略 limit。 */
+      sessionIds: z.array(z.string().min(1).max(256)).max(1000).optional(),
+    })
+    .optional(),
+  output: z.object({
+    sessions: z.array(sessionMetaSchema),
+  }),
+} as const;
+
+// ---- Invoke: session.setTitle ----
+//
+// 手工设置标题。F005 让用户右键 session 卡片"Rename"用。
+export const sessionSetTitleChannel = {
+  name: 'session.setTitle',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    title: z.string().min(1).max(256),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+  }),
+} as const;
+
+// ---- Invoke: session.flags.list / session.flags.set ---- (F149)
+//
+// 任务置顶 / 归档标记，Space 主进程持久化（不走 SDK archiveSession）。毫秒时间戳，缺省即未置顶 / 未归档。
+const sessionFlagEntrySchema = z.object({
+  pinnedAt: z.number().int().positive().optional(),
+  archivedAt: z.number().int().positive().optional(),
+});
+const sessionFlagMapSchema = z.record(z.string().min(1), sessionFlagEntrySchema);
+
+export const sessionFlagsListChannel = {
+  name: 'session.flags.list',
+  direction: 'invoke',
+  input: z.undefined(),
+  output: z.object({ flags: sessionFlagMapSchema }),
+} as const;
+
+/** 主进程保证：归档即取消置顶；已归档的任务不能置顶；取消归档不恢复置顶。返回全部标记。 */
+export const sessionFlagsSetChannel = {
+  name: 'session.flags.set',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    pinned: z.boolean().optional(),
+    archived: z.boolean().optional(),
+  }),
+  output: z.object({ flags: sessionFlagMapSchema }),
+} as const;
+
+export const sessionFlagsChangedChannel = {
+  name: 'session.flags.changed',
+  direction: 'push',
+  payload: z.object({
+    flags: sessionFlagMapSchema,
+    clearUnreadSessionIds: z.array(z.string().min(1).max(128)).max(100).optional(),
+  }),
+} as const;
+
+// ---- F151: files a Session's Runs created or changed (Results view) ----
+export const sessionOutputFileSchema = z.object({
+  /** Absolute path. */
+  path: z.string().min(1),
+  /** Project-relative posix path. */
+  relPath: z.string().min(1),
+  /** A file created earlier in the Session stays "created" after later edits. */
+  change: z.enum(['created', 'modified']),
+  runId: z.string().min(1).optional(),
+  changedAt: z.number(),
+});
+export type SessionOutputFileT = z.infer<typeof sessionOutputFileSchema>;
+
+/** Newest change first. `incomplete`: a snapshot hit the file cap, so some changes may be missing. */
+export const sessionOutputFilesListChannel = {
+  name: 'session.outputFiles.list',
+  direction: 'invoke',
+  input: z.object({ sessionId: z.string().min(1) }),
+  output: z.object({ files: z.array(sessionOutputFileSchema), incomplete: z.boolean() }),
+} as const;
+
+/** A Run finished and changed this Session's output file list. */
+export const sessionOutputFilesChangedChannel = {
+  name: 'session.outputFiles.changed',
+  direction: 'push',
+  payload: z.object({ sessionId: z.string().min(1) }),
+} as const;
+
+// ---- Invoke: session.delete ----
+export const sessionDeleteChannel = {
+  name: 'session.delete',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+  }),
+  output: z.object({
+    deleted: z.boolean(),
+    reason: z.literal('session_running').optional(),
+  }),
+} as const;
+
+// ---- Invoke: session.setPermissionMode ---- (FEATURE_029)
+//
+// Mode 切换 (Ctrl+M)。立即持久化；下一次 run 使用新 profile。
+export const sessionSetPermissionModeChannel = {
+  name: 'session.setPermissionMode',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    mode: permissionModeSchema,
+  }),
+  output: z.object({
+    ok: z.boolean(),
+  }),
+} as const;
+
+// ---- Invoke: session.setAgentMode ----
+//
+// 兼容旧客户端。Space 将请求值统一为 'ama'，Workflow 仍由 KodaX 的强信号策略决定。
+export const sessionSetAgentModeChannel = {
+  name: 'session.setAgentMode',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    agentMode: agentModeSchema,
+  }),
+  output: z.object({
+    ok: z.boolean(),
+  }),
+} as const;
+
+// ---- Invoke: session.setReasoningMode ---- (FEATURE_008)
+//
+// 切 reasoning mode **不重启** session——新设置应用于下一条 prompt。
+// Mock 阶段只在 main 端 ManagedSession 上更新字段；Real adapter 会把它传到 KodaX runtime。
+export const sessionSetReasoningModeChannel = {
+  name: 'session.setReasoningMode',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    mode: reasoningModeSchema,
+  }),
+  output: z.object({
+    ok: z.boolean(),
+  }),
+} as const;
+
+// ---- Invoke: session.setProvider ---- (FEATURE_008)
+//
+// 切 provider 同样不重启 session——下一条 prompt 走新 provider。Real adapter 接入后
+// 会重新 import provider class 并 swap LLM client。
+// providerId 必须是 token-shaped built-in/custom/SDK-config provider name
+//
+// 注意：schema 只验格式；main 端 handler 必须再做"是否实际存在于 catalog/custom" 检查
+// （review F008 C1-sec）。否则 attacker 可让 session 指向永不存在的 custom_ID，
+// real adapter 接入后会静默 fallback 或抛错
+export const sessionSetProviderChannel = {
+  name: 'session.setProvider',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    providerId: providerIdSchema,
+  }),
+  output: z.object({
+    ok: z.boolean(),
+  }),
+} as const;
+
+// ---- Invoke: session.agentsMd ---- (FEATURE_034)
+//
+// 拉取当前 session 已加载的 AGENTS.md 文件列表。renderer 在 AgentsMd popout 打开
+// 时调一次拿数据；不缓存，每次走 disk 重新 stat + read——满足"AGENTS.md 修改后
+// 下次拉取就生效"的语义（KodaX REPL 同步行为）。
+//
+// scope 枚举与 KodaX `@kodax-ai/coding` AgentsFile 严格对齐：
+//   - 'global'    ~/.kodax/AGENTS.md
+//   - 'project'   ${projectRoot}/AGENTS.md
+//   - 'directory' 暂不扫，留扩展位（KodaX REPL cwd→root 递归 + .kodax 子目录 用过）
+//
+// content 上限：256KB / file（main loader 已 truncate + marker），数组 ≤ 512 file
+// 兜底 DoS。
+const agentsFileSchema = z.object({
+  path: z.string().min(1).max(4096),
+  content: z.string().max(262_144 + 64),
+  scope: z.enum(['global', 'project', 'directory']),
+});
+
+export const sessionAgentsMdChannel = {
+  name: 'session.agentsMd',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+  }),
+  output: z.object({
+    // SDK Markdown fragments are bounded by bytes per scope, not sixteen files.
+    files: z.array(agentsFileSchema).max(512),
+    /** Main-proven AGENTS.md paths; global/project are also the create targets. */
+    targets: z.object({
+      global: z.string().min(1).max(4096),
+      project: z.string().min(1).max(4096),
+      projectKodax: z.string().min(1).max(4096),
+    }),
+  }),
+} as const;
+
+export type AgentsFileMeta = z.infer<typeof agentsFileSchema>;
+
+// ---- Invoke: session.agentsMd.save ---- (FEATURE_034 inline edit, REPL /memory 等价)
+//
+// 按精确路径保存。SDK scope 表示优先级而不是文件位置（<projectRoot>/AGENTS.md 是
+// 'directory'，<projectRoot>/.kodax/AGENTS.md 才是 'project'），所以不能从 scope 推路径。
+// main 只允许三个目标：~/.kodax/AGENTS.md、<projectRoot>/AGENTS.md、
+// <projectRoot>/.kodax/AGENTS.md；其他路径一律拒绝。原子写 (tmp → rename)，256KB 上限。
+export const sessionAgentsMdSaveChannel = {
+  name: 'session.agentsMd.save',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    /** Exact AGENTS.md path from session.agentsMd files[].path or targets. */
+    path: z.string().min(1).max(4096),
+    /** 文件完整内容 (替换写入,不是 patch)。最大 256KB,与 agentsFile.content 限制一致 */
+    content: z.string().max(262_144),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    /** 写入文件的绝对路径 (回显给 renderer 让用户看到落盘到哪)。 */
+    path: z.string().max(4096),
+  }),
+} as const;
+
+// ---- Invoke: session.history ---- (FEATURE_039 / 历史恢复)
+//
+// 用户点 Recents 里历史 session 时拉过去对话内容。Renderer 的 events / userMessages
+// buffer 是 in-memory，重启后空；session 元数据由 KodaX SDK 持久化但 messages 不进
+// 我们的 push channel。这里读 KodaX 的 loadSession(sid) → 按顺序拍平 content blocks →
+// 喂给 renderer 让 composeMessages 重建对话。
+//
+// **v0.1.x: 全量回放**——除 user / assistant text 外，还回 tool_call（toolId / toolName /
+// input / result）。assistant 一个 turn 内的 text/tool 顺序通过 items 数组顺序保留:
+//   [user, assistant_text "Let me check", tool_call grep, assistant_text "found it", user, ...]
+// renderer 收到后 prependSessionHistory 会按这个顺序发 text_delta + tool_start + tool_result
+// + session_complete 进 events buffer,composeMessages 自动重建出气泡 + tool card。
+//
+// 上限：items 最多 2000。生产者保留最新的完整 turn，并用 history_truncation 显式标出
+// 被省略的前缀或超大首个可见 turn 的中段；每条 user/assistant 文本上限同 text_delta。
+const transcriptHistoryIdentityShape = {
+  /** First physical occurrence selected for this canonical display slot. */
+  entryId: z.string().min(1).max(256).optional(),
+  /** Every physical entry proven by KodaX to represent this same canonical interaction. */
+  auditEntryIds: z.array(z.string().min(1).max(256)).min(1).max(256).optional(),
+  /** Canonical lineage parent. Null is a real root; undefined means legacy data omitted it. */
+  parentId: z.string().min(1).max(256).nullable().optional(),
+  /** Stable identity shared by proven compaction/fork clones. */
+  logicalId: z.string().min(1).max(256).optional(),
+  /** Direct physical predecessor entry id when this row was cloned (the clone source's own id, not a transitive root — matches the SDK embedder guide). */
+  sourceEntryId: z.string().min(1).max(256).optional(),
+  /** Body provider when payload authority differed from the first canonical occurrence. */
+  authoritativeEntryId: z.string().min(1).max(256).optional(),
+  /** Position in the canonical full transcript after parent-before-child validation. */
+  canonicalIndex: z.number().int().nonnegative().max(10_000_000).optional(),
+  /** Runtime turn envelope shared by user, assistant, thinking, and tool projections. */
+  turnId: z.string().min(1).max(128).optional(),
+} as const;
+
+const historyToolCallSchema = z.object({
+  ...transcriptHistoryIdentityShape,
+  kind: z.literal('tool_call'),
+  interrupted: z.boolean().optional(),
+  toolId: z.string().min(1).max(128),
+  toolName: z.string().min(1).max(64),
+  /** SDK 持久化的 tool_use 输入参数 (JSON 对象)。可能缺失 (历史 message 损坏 / 早期版本)。*/
+  input: z.record(z.unknown()).optional(),
+  /** 对应的 tool_result 内容 (拍平字符串)。空字符串 = 工具被 cancel/skip;undefined = 没匹配上 result。*/
+  result: z.string().max(MAX_TOOL_RESULT).optional(),
+  /** SDK 已知 toolId,但实际 tool_result 出错时的 error 字段 (string)。*/
+  isError: z.boolean().optional(),
+});
+
+const historySidecarMessageSchema = z.object({
+  ...transcriptHistoryIdentityShape,
+  kind: z.literal('sidecar_message'),
+  message: z.object({
+    source: z.literal('sidecar-verifier'),
+    verdict: z.enum(['revise', 'blocked']),
+    recipient: z.enum(['main-agent', 'user']),
+    delivery: z.enum(['synthetic-user-message', 'budget-exhausted', 'terminal-block']),
+    content: z.string().max(MAX_TEXT_CHUNK),
+    suggestedFix: z.string().max(MAX_TEXT_CHUNK).optional(),
+    trace: z.string().max(MAX_TEXT_CHUNK).optional(),
+    /**
+     * v0.1.x 修复：SDK 不持久化真实 verdict/delivery/suggestedFix——session.history 回放时
+     * 这几个字段都是 main 端硬编码的占位值（见 ipc/session.ts），不是这条 sidecar 消息
+     * 当时真实的判定结果。renderer 据此把回放的这条渲染成中性的"历史记录"标签，而不是
+     * 断言 verdict==='revise'。true = 来自 session.history 回放；缺省/false = 实时事件。
+     */
+    historical: z.boolean().optional(),
+  }),
+  sentAt: z.number().int().nonnegative().optional(),
+});
+
+/**
+ * Raw/audit compatibility shape for branch_summary and compaction lineage entries.
+ * KodaX ordinary conversation intentionally excludes these records, and the main chat opts out of
+ * audit-lineage rows. The shape remains available to audit/details consumers and legacy fallbacks;
+ * it must never be projected as a user-authored message merely because lineage carries a role.
+ */
+const historyLineageNoticeSchema = z.object({
+  ...transcriptHistoryIdentityShape,
+  kind: z.literal('lineage_notice'),
+  noticeKind: z.enum(['branch_summary', 'compaction']),
+  text: z.string().max(MAX_TEXT_CHUNK),
+  sentAt: z.number().int().nonnegative().optional(),
+  tokensBefore: z.number().int().nonnegative().max(10_000_000).optional(),
+  tokensAfter: z.number().int().nonnegative().max(10_000_000).optional(),
+});
+
+/**
+ * v0.1.x: workflow 结果历史提示条（仅历史回放）。SDK 把 workflow run 的最终结果/失败作为一条
+ * `_synthetic` 的 `<task-completed task_id="…">…</task-completed>` user 消息存进 transcript
+ * （位置正确）。session.history handler 识别它、改发这个 kind，renderer **原位**渲染成 workflow
+ * system_notice —— 而不是像以前那样把合成消息一律丢弃、再从侧存储按 wall-clock 重排（SDK 压缩会
+ * 把 transcript 时间戳压平，导致 workflow 通知在 resume 后乱序/置顶）。
+ */
+const historyWorkflowNoticeSchema = z.object({
+  ...transcriptHistoryIdentityShape,
+  kind: z.literal('workflow_notice'),
+  text: z.string().max(MAX_TEXT_CHUNK),
+});
+
+const localNoticeVariantSchema = z.enum(['echo', 'output']);
+const noticeTokenCountSchema = z.number().int().nonnegative().max(10_000_000);
+const noticeModelRefSchema = z.object({
+  provider: z.string().min(1).max(128),
+  /** Absent: the provider's default model. */
+  model: z.string().min(1).max(256).optional(),
+});
+/**
+ * A local notice that marks a conversation boundary instead of printing command output. The
+ * renderer draws it as a timeline marker; `content` stays as the plain-text form for copy/search.
+ */
+export const localNoticeMarkerSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('compaction'),
+    tokensBefore: noticeTokenCountSchema,
+    tokensAfter: noticeTokenCountSchema,
+  }),
+  z.object({
+    kind: z.literal('model_change'),
+    from: noticeModelRefSchema,
+    to: noticeModelRefSchema,
+  }),
+]);
+export type LocalNoticeMarker = z.infer<typeof localNoticeMarkerSchema>;
+const sessionLocalNoticeSchema = z.object({
+  id: z.string().min(1).max(128),
+  content: z.string().max(MAX_TEXT_CHUNK),
+  sentAt: z.number().int().nonnegative(),
+  variant: localNoticeVariantSchema.optional(),
+  marker: localNoticeMarkerSchema.optional(),
+});
+export type SessionLocalNotice = z.infer<typeof sessionLocalNoticeSchema>;
+
+const historyLocalNoticeSchema = sessionLocalNoticeSchema.extend({
+  kind: z.literal('local_notice'),
+});
+
+const historyTruncationSchema = z.object({
+  kind: z.literal('history_truncation'),
+  scope: z.enum(['history', 'turn']),
+  omittedItems: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
+
+const absoluteTurnIndexSchema = z.number().int().nonnegative().max(10_000_000);
+
+const conversationHistoryBoundarySchema = z
+  .object({
+    boundaryId: z.string().min(1).max(256),
+    sourceRevision: z.string().min(1).max(256),
+  })
+  .strict();
+
+const sessionHistoryItemSchema = z.discriminatedUnion('kind', [
+  z.object({
+    ...transcriptHistoryIdentityShape,
+    kind: z.literal('user'),
+    content: z.string().max(MAX_TEXT_CHUNK),
+    attachments: z.array(sessionImageAttachmentSchema).max(32).optional(),
+    /** SDK 持久化的消息时间戳 (epoch ms)；缺失时 renderer fallback 到 sessionMeta.createdAt。
+     *  让历史恢复的消息 footer "Xd ago" 显示真实时间而不是恢复瞬间 "just now"。 */
+    sentAt: z.number().int().nonnegative().optional(),
+    /**
+     * Stable Runtime identity for this visible user boundary. A Runtime turn may consume more
+     * than one real user message, so turnId alone is not unique.
+     */
+    turnUserOrdinal: z.number().int().nonnegative().max(1_000_000).optional(),
+    /** Absolute visible turn index before any bounded history-window truncation. */
+    historyTurnIndex: absoluteTurnIndexSchema.optional(),
+    /** Exact persisted turn-end boundary; authoritative for fork/rewind after paged restore. */
+    historyBoundary: conversationHistoryBoundarySchema.optional(),
+  }),
+  z.object({
+    ...transcriptHistoryIdentityShape,
+    kind: z.literal('assistant'),
+    text: z.string().max(MAX_TEXT_CHUNK),
+    thinking: z.string().max(MAX_TEXT_CHUNK).optional(),
+    sentAt: z.number().int().nonnegative().optional(),
+  }),
+  historyToolCallSchema,
+  historySidecarMessageSchema,
+  historyLineageNoticeSchema,
+  historyWorkflowNoticeSchema,
+  historyLocalNoticeSchema,
+  historyTruncationSchema,
+]);
+
+const conversationHistoryDiagnosticSchema = z.object({
+  status: z.enum(['resolved', 'partial', 'ambiguous']),
+  /** Legacy readers only; SDK v2 history pages have no source revision. */
+  sourceRevision: z.string().min(1).max(256).optional(),
+  issues: z
+    .array(
+      z.object({
+        code: z.string().min(1).max(128),
+        occurrenceCount: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+        entryCount: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+      }),
+    )
+    .max(64),
+});
+
+export const sessionHistoryChannel = {
+  name: 'session.history',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    /** Renderer-owned request identity echoed by main as an end-to-end ownership fence. */
+    requestId: z.string().min(1).max(128),
+    /**
+     * The surface selected by the renderer. Supplying it lets main choose the bounded Coder
+     * Runtime reader without probing the persisted Session body first. Optional for older clients.
+     */
+    expectedSurface: desktopSurface.optional(),
+    /** A page around this item (a transcript item id or a search hit position). Not sent with `cursor`. */
+    around: z.object({ itemId: z.string().min(1).max(4096) }).optional(),
+    /** Opaque `nextCursor` (older) or `newerCursor` (newer) of an earlier ready page. */
+    cursor: z.string().min(1).max(4096).optional(),
+  }),
+  output: z.object({
+    /** End-to-end ownership fence for the returned history page. */
+    sessionId: z.string().min(1),
+    /** Exact request identity supplied by the renderer. */
+    requestId: z.string().min(1).max(128),
+    items: z.array(sessionHistoryItemSchema).max(2000),
+    /** Official SDK presentation; present for shared Coder Host history only. */
+    productItems: z.array(sessionProductItemSchema).max(2000).optional(),
+    /** SDK-owned ordinary-conversation confidence. Missing only on legacy fallback readers. */
+    conversation: conversationHistoryDiagnosticSchema.optional(),
+    /** Present for Runtime-backed bounded history; legacy readers still return one complete result. */
+    page: z
+      .discriminatedUnion('outcome', [
+        z
+          .object({
+            outcome: z.literal('ready'),
+            /** Reads the page before this one; absent at the start of the conversation. */
+            nextCursor: z.string().min(1).max(4096).optional(),
+            /** Reads the page after this one; absent when this page reaches the newest entry. */
+            newerCursor: z.string().min(1).max(4096).optional(),
+            /** The transcript id of the `around` item, when the page contains it. */
+            locatedItemId: z.string().min(1).max(4096).optional(),
+          })
+          .strict(),
+        /** The cursor expired (`resync_required`): keep what is loaded and read the newest page. */
+        z.object({ outcome: z.literal('data_changed') }).strict(),
+        z.object({ outcome: z.literal('runtime_unavailable') }).strict(),
+      ])
+      .optional(),
+  }),
+} as const;
+
+export type SessionHistoryItem = z.infer<typeof sessionHistoryItemSchema>;
+
+export const sessionLocalNoticeAppendChannel = {
+  name: 'session.localNotice.append',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    notice: sessionLocalNoticeSchema,
+  }),
+  output: z.object({
+    ok: z.boolean(),
+  }),
+} as const;
+
+// ---- Invoke: session.promoteEphemeral ----
+export const sessionPromoteEphemeralChannel = {
+  name: 'session.promoteEphemeral',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+  }),
+  output: z.object({
+    promoted: z.boolean(),
+  }),
+} as const;
+
+export const sessionLocalNoticeReplaceChannel = {
+  name: 'session.localNotice.replace',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    notices: z.array(sessionLocalNoticeSchema).max(1000),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+  }),
+} as const;
+
+// ---- Invoke: session.fork ---- (FEATURE_033 in-memory)
+//
+// 从 sourceSessionId 在 forkPointTurnIdx 处 fork：
+//   - main 端新建 in-memory session，inherit projectRoot/provider/permissionMode 等
+//   - 新 session 写 parentSessionId + forkPointTurnIdx 元数据
+//   - 真实 events 拷贝由 renderer 完成（events 状态在 appStore 里）
+//   - title 自动加 "(fork)" 后缀，便于用户在 sidebar 区分
+//
+// 持久化语义：alpha.1 仅 in-memory；KodaX SDK 0.7.42 出 forkSession() 后接磁盘。
+const turnSelectorSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('latest') }),
+  z.object({ kind: z.literal('previous') }),
+  z.object({ kind: z.literal('index'), index: absoluteTurnIndexSchema }),
+  /** The turn a transcript item belongs to; the item may have slid out of the live window. */
+  z.object({ kind: z.literal('item'), itemId: z.string().min(1).max(4096) }),
+]);
+/** SDK v2 `history.resolveTurn` target; `ref` is the opaque TurnRef Space passes back unchanged. */
+export interface HistoryTurnTarget {
+  readonly sessionId: string;
+  readonly ref: string;
+}
+const historyTurnTargetSchema: z.ZodType<HistoryTurnTarget> = z
+  .object({ sessionId: z.string().min(1), ref: z.string().min(1).max(4096) })
+  .strict();
+/** `source_changed`: the conversation changed since the turn was named (SDK `resync_required`).
+ * `runtime_changed`: Space's own Host replacement fence. */
+const HISTORY_TURN_CHANGED_REASONS = ['source_changed', 'runtime_changed'] as const;
+export const sessionResolveHistoryTurnChannel = {
+  name: 'session.resolveHistoryTurn',
+  direction: 'invoke',
+  input: z.object({ sessionId: z.string().min(1), selector: turnSelectorSchema }),
+  output: z.discriminatedUnion('status', [
+    z.object({
+      status: z.literal('ready'),
+      turn: historyTurnTargetSchema,
+      activeRunId: z.string().nullable(),
+      turnIndex: absoluteTurnIndexSchema,
+      excerpt: z.string(),
+      hasLaterTurn: z.boolean(),
+    }),
+    z.object({ status: z.literal('stale'), reason: z.enum(HISTORY_TURN_CHANGED_REASONS) }),
+    z.object({
+      status: z.literal('unavailable'),
+      /** SDK reason, such as `no_turns`, `no_previous_turn` or `item_not_found`. */
+      reason: z.string().min(1).max(128),
+    }),
+    z.object({ status: z.literal('unsupported') }),
+  ]),
+} as const;
+
+export const sessionForkChannel = {
+  name: 'session.fork',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    forkPointTurnIdx: absoluteTurnIndexSchema,
+    /** Legacy message boundary for Sessions without SDK turn resolution (mock/Partner). */
+    historyBoundary: conversationHistoryBoundarySchema.optional(),
+    /** Ready resolveHistoryTurn target; mutually exclusive with historyBoundary. */
+    turn: historyTurnTargetSchema.optional(),
+  }),
+  output: z.union([
+    z.object({
+      newSessionId: z.string().min(1),
+      createdAt: z.number().int().nonnegative(),
+    }),
+    /** The SDK rejected the resolved turn as expired; reselect before forking again. */
+    z.object({ changed: z.enum(HISTORY_TURN_CHANGED_REASONS) }),
+  ]),
+} as const;
+
+// ---- Invoke: session.recover ----
+//
+// Runtime sessions.recover: a new Session seeded from a deterministic summary of the source
+// (no model call). Space offers it when failureDetail.historyRejected says the history keeps
+// being rejected. The source Session is left unchanged.
+export const sessionRecoverChannel = {
+  name: 'session.recover',
+  direction: 'invoke',
+  input: z.object({ sessionId: z.string().min(1) }),
+  output: z.object({
+    newSessionId: z.string().min(1),
+    createdAt: z.number().int().nonnegative(),
+    title: z.string().optional(),
+  }),
+} as const;
+
+// ---- Invoke: session.rewind ---- (FEATURE_033 in-memory)
+//
+// 把 session 回退到 rewindPastTurnIdx 处（保留 turns 0..idx 含）：
+//   - main 端 cancel 正在跑的 stream + 取消 pending permission/askUser
+//   - renderer 端截断 eventsBySession/userMessagesBySession 到 idx
+//
+// 写入语义：alpha.1 in-memory truncate；SDK 持久化 API ready 后挂磁盘 atomic write。
+//
+// 若 idx >= 当前 turn 数 → returns ok:false（renderer 不会切到不存在的 turn）。
+export const sessionRewindChannel = {
+  name: 'session.rewind',
+  direction: 'invoke',
+  input: z.object({
+    sessionId: z.string().min(1),
+    rewindPastTurnIdx: absoluteTurnIndexSchema,
+    historyBoundary: conversationHistoryBoundarySchema.optional(),
+    /** User-confirmed SDK turn; Main re-resolves the selector and requires the same target. */
+    confirmedTurn: z
+      .object({
+        selector: turnSelectorSchema,
+        turn: historyTurnTargetSchema,
+        activeRunId: z.string().nullable(),
+      })
+      .optional(),
+    /** First renderer notice removed by rewind; main retains only notices with sentAt < cutoff. */
+    localNoticeCutoffSentAt: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+  }),
+  output: z.object({
+    ok: z.boolean(),
+    reason: z
+      .enum([
+        'session_not_found',
+        'invalid_index',
+        'session_busy',
+        'target_changed',
+        'stop_unconfirmed',
+        'stopped_history_changed',
+        'stopped_write_unknown',
+        'write_unknown',
+      ])
+      .optional(),
+    diskRewound: z.boolean().optional(),
+  }),
+} as const;
+
+// ---- Invoke: session.listRunning ---- (FEATURE_125 Team Mode, /status 用)
+//
+// 调用 SDK listRunningSessions(): RunningSessionInfo[]; 列出活在系统里的其他
+// KodaX peer instances (排除自己进程)。包括别的 Space 窗口 / KodaX CLI / REPL 等。
+// 用途: /status slash command + sidebar 上的 "N other peers" badge,让用户知道
+// 不是孤立运行 (多窗口或 CLI 兼容时常见)。
+//
+// pid / startedAt / cwd 是 SDK 直读 instance metadata 文件来的;sessionId 在 peer 还没
+// 显式 publish 时为 undefined (renderer 兜底显示 "(bootstrapping)")。
+const runningSessionInfoSchema = z.object({
+  pid: z.number().int().positive(),
+  startedAt: z.number().int().nonnegative(),
+  cwd: z.string().max(4096),
+  sessionId: z.string().min(1).max(128).optional(),
+});
+
+export const sessionListRunningChannel = {
+  name: 'session.listRunning',
+  direction: 'invoke',
+  input: z.undefined().optional(),
+  output: z.object({
+    peers: z.array(runningSessionInfoSchema).max(64),
+  }),
+} as const;
+
+export type RunningSessionInfoT = z.infer<typeof runningSessionInfoSchema>;
+
+export type SessionMeta = z.infer<typeof sessionMetaSchema>;

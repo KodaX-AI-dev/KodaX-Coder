@@ -1,0 +1,18 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM"],
+    "types": ["node"],
+    "outDir": "../../../dist-electron",
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": [
+    "**/*.ts",
+    "../renderer/src/store/appStore.ts",
+    "../renderer/src/features/artifact/chartSpec.ts",
+    "../renderer/src/features/artifact/toArtifactContent.ts"
+  ]
+}

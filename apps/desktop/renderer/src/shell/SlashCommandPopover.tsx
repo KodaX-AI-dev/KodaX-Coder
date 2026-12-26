@@ -1,0 +1,657 @@
+// SlashCommandPopover — FEATURE_031 + FEATURE_035.
+//
+// 用户在底部输入框输入 `/` 触发：
+//   - 拉 slash.discover + skill.discover 各一次（按当前项目重新读取）
+//   - 合并显示：slash command 与 skill 并列，按 name 字典序
+//   - 上下键选中、Tab 补全；Esc 关闭
+//
+// 不在 BottomBar 内部直接 inline 实现，独立组件方便 future 让 attach-menu 也复用同补全。
+
+import { readCatalog } from './readCatalog.js';
+import { useEffect, useRef, useState } from 'react';
+import { BookOpen, Terminal } from 'lucide-react';
+import type {
+  ProviderInfo,
+  SessionMeta,
+  SlashCommandMeta,
+  SkillMeta,
+  WorkflowRunT,
+} from '@kodax-space/space-ipc-schema';
+import { useAppStore } from '../store/appStore.js';
+import { skillInsertToken } from './skillSlash.js';
+import { scanArgSpans, slashArgCompletion } from './slashInput.js';
+import { useI18n } from '../i18n/I18nProvider.js';
+import type { MessageKey } from '../i18n/messages.js';
+import { slashCommandDescription, type Translate } from './slashCommandDescriptions.js';
+
+/**
+ * 统一的 picker 项类型——把 slash command 和 skill 合并成一个列表。
+ *   - kind 'slash' → BottomBar 走 slash.exec
+ *   - kind 'skill' → BottomBar 保留 /skill: 标记走 session.send
+ */
+export type SlashPickerItem =
+  | { readonly kind: 'slash'; readonly meta: SlashCommandMeta }
+  | {
+      readonly kind: 'skill';
+      readonly meta: SkillMeta;
+      readonly token: ReturnType<typeof skillInsertToken>;
+      readonly insertText: string;
+    }
+  | {
+      readonly kind: 'workflow';
+      readonly label: string;
+      readonly insertText: string;
+      readonly description: string;
+      readonly argsHint?: string;
+    }
+  | {
+      readonly kind: 'slash-arg';
+      readonly label: string;
+      readonly insertText: string;
+      readonly description: string;
+      readonly argsHint?: string;
+    };
+
+export interface SlashCommandPopoverProps {
+  /** 当前输入框文本（含 leading `/`）。父组件按需 mount/unmount 本组件。*/
+  readonly query: string;
+  readonly registerKeyHandler?: (handler: ((e: KeyboardEvent) => boolean) | null) => void;
+  /**
+   * 用户选中条目并按回车（或点击）后回调。父组件接管 input clear + IPC exec。
+   * item === null 表示用户按 Esc 关闭弹窗。
+   */
+  readonly onPick: (item: SlashPickerItem | null) => void;
+}
+
+let lastCommands: { root: string | null; list: SlashCommandMeta[] } | undefined;
+let catalogRequest = 0;
+let pendingHistory: { root: string | null; request: Promise<SlashCommandMeta[]> } | undefined;
+
+// History bubbles mounted together share one read. Interactive lookups always refresh.
+export function loadHistoryCommands(root: string | null) {
+  if (pendingHistory?.root === root) return pendingHistory.request;
+  const request = loadSlashCommands(root).finally(() => {
+    if (pendingHistory?.request === request) pendingHistory = undefined;
+  });
+  pendingHistory = { root, request };
+  return request;
+}
+
+interface WorkflowLibraryLite {
+  readonly builtin: readonly { readonly name: string; readonly description?: string }[];
+  readonly saved: readonly {
+    readonly name: string;
+    readonly path: string;
+    readonly source?: string;
+    readonly execution?: string;
+  }[];
+}
+
+const WORKFLOW_SUBCOMMANDS: ReadonlyArray<{
+  readonly label: string;
+  readonly descriptionKey: MessageKey;
+  readonly argsHint?: string;
+}> = [
+  { label: 'help', descriptionKey: 'slash.workflow.help.desc' },
+  { label: 'list', descriptionKey: 'slash.workflow.list.desc' },
+  { label: 'runs', descriptionKey: 'slash.workflow.runs.desc', argsHint: '[--all|--limit N]' },
+  { label: 'show', descriptionKey: 'slash.workflow.show.desc', argsHint: '[--full] [runId]' },
+  { label: 'pause', descriptionKey: 'slash.workflow.pause.desc', argsHint: '<runId>' },
+  { label: 'resume', descriptionKey: 'slash.workflow.resume.desc', argsHint: '<runId>' },
+  { label: 'stop', descriptionKey: 'slash.workflow.stop.desc', argsHint: '[runId]' },
+  {
+    label: 'create',
+    descriptionKey: 'slash.workflow.create.desc',
+    argsHint: '<request>',
+  },
+];
+
+function applySlashArgCompletion(query: string, replacement: string): string {
+  const q = query.trimStart();
+  const name = q.match(/^\/([^\s]+)/)?.[1] ?? '';
+  const command = name.toLowerCase() === 'workflow' ? 'workflow' : name;
+  if (!command) return `/${replacement} `;
+  const after = q.slice(command.length + 1).replace(/^\s*/, '');
+  if (!after) return `/${command} ${replacement} `;
+  if (/\s$/.test(q)) return `${q}${replacement} `;
+  const spans = scanArgSpans(after);
+  const last = spans.at(-1);
+  if (!last) return `/${command} ${replacement} `;
+  return `/${command} ${after.slice(0, last.start)}${replacement} `;
+}
+
+function workflowTitle(run: WorkflowRunT): string {
+  return run.displayName || run.workflowName || run.runId;
+}
+
+function pickerItemName(item: SlashPickerItem): string {
+  return item.kind === 'workflow' || item.kind === 'slash-arg' ? item.label : item.meta.name;
+}
+
+function workflowSuggestion(
+  query: string,
+  label: string,
+  description: string,
+  argsHint?: string,
+): SlashPickerItem {
+  return {
+    kind: 'workflow',
+    label,
+    insertText: applySlashArgCompletion(query, label),
+    description,
+    ...(argsHint ? { argsHint } : {}),
+  };
+}
+
+function buildWorkflowSuggestions(
+  query: string,
+  library: WorkflowLibraryLite | null,
+  runs: readonly WorkflowRunT[],
+  t: Translate,
+): readonly SlashPickerItem[] {
+  const q = query.trimStart();
+  const after = q.replace(/^\/workflow\b/i, '').replace(/^\s*/, '');
+  const spans = scanArgSpans(after);
+  const endsWithSpace = /\s$/.test(q);
+  const prefix = endsWithSpace ? '' : (spans.at(-1)?.value ?? '').toLowerCase();
+  const first = spans[0]?.value.toLowerCase();
+  const firstArgMode = !first || (spans.length === 1 && !endsWithSpace);
+
+  const filter = (items: readonly SlashPickerItem[]): readonly SlashPickerItem[] =>
+    prefix
+      ? items.filter(
+          (item) => item.kind === 'workflow' && item.label.toLowerCase().startsWith(prefix),
+        )
+      : items;
+
+  if (firstArgMode) {
+    const workflowNames: SlashPickerItem[] = [
+      ...(library?.builtin ?? []).map((w) =>
+        workflowSuggestion(query, w.name, w.description || t('slash.workflow.builtinWorkflow')),
+      ),
+      ...(library?.saved ?? []).map((w) =>
+        workflowSuggestion(
+          query,
+          w.name,
+          w.source || w.execution
+            ? t('slash.workflow.savedWorkflowWithMeta', {
+                meta: [w.source, w.execution].filter(Boolean).join(', '),
+              })
+            : t('slash.workflow.savedWorkflow'),
+        ),
+      ),
+    ];
+    return filter([
+      ...WORKFLOW_SUBCOMMANDS.map((c) =>
+        workflowSuggestion(query, c.label, t(c.descriptionKey), c.argsHint),
+      ),
+      ...workflowNames,
+    ]);
+  }
+
+  const runItems = runs.map((run) =>
+    workflowSuggestion(query, run.runId, `${run.status} ${workflowTitle(run)}`),
+  );
+  const flag = (label: string, description: string): SlashPickerItem =>
+    workflowSuggestion(query, label, description);
+
+  switch (first) {
+    case 'runs':
+      return filter([
+        flag('--all', t('slash.workflow.flag.all')),
+        flag('--limit', t('slash.workflow.flag.limit')),
+      ]);
+    case 'show':
+      return filter([flag('--full', t('slash.workflow.flag.full')), ...runItems]);
+    case 'pause':
+    case 'resume':
+    case 'stop':
+      return filter(runItems);
+    default:
+      return [];
+  }
+}
+
+function slashArgSuggestion(
+  query: string,
+  label: string,
+  description: string,
+  argsHint?: string,
+): SlashPickerItem {
+  return {
+    kind: 'slash-arg',
+    label,
+    insertText: applySlashArgCompletion(query, label),
+    description,
+    ...(argsHint ? { argsHint } : {}),
+  };
+}
+
+function uniqueSlashArgItems(
+  items: readonly SlashPickerItem[],
+  limit = 80,
+): readonly SlashPickerItem[] {
+  const seen = new Set<string>();
+  const result: SlashPickerItem[] = [];
+  for (const item of items) {
+    if (item.kind !== 'slash-arg') continue;
+    const key = item.label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(item);
+    if (result.length >= limit) break;
+  }
+  return result;
+}
+
+function filterSlashArgItems(
+  items: readonly SlashPickerItem[],
+  prefix: string,
+): readonly SlashPickerItem[] {
+  const unique = uniqueSlashArgItems(items);
+  if (!prefix) return unique;
+  return unique.filter(
+    (item) => item.kind === 'slash-arg' && item.label.toLowerCase().startsWith(prefix),
+  );
+}
+
+function sessionSuggestions(
+  query: string,
+  sessions: readonly SessionMeta[],
+  t: Translate,
+): SlashPickerItem[] {
+  return sessions.map((session) =>
+    slashArgSuggestion(
+      query,
+      session.sessionId,
+      session.title || session.projectRoot,
+      session.msgCount !== undefined
+        ? t('slash.arg.sessionMsgCount', { count: session.msgCount })
+        : undefined,
+    ),
+  );
+}
+
+function providerSuggestions(
+  query: string,
+  providers: readonly ProviderInfo[],
+  includeModelForms: boolean,
+  t: Translate,
+): SlashPickerItem[] {
+  const items: SlashPickerItem[] = [];
+  for (const provider of providers) {
+    items.push(
+      slashArgSuggestion(
+        query,
+        provider.id,
+        provider.configured
+          ? provider.displayName
+          : t('slash.arg.providerNotConfigured', { provider: provider.displayName }),
+      ),
+    );
+    if (!includeModelForms) continue;
+    for (const model of provider.models ?? []) {
+      items.push(
+        slashArgSuggestion(
+          query,
+          `${provider.id}/${model}`,
+          t('slash.arg.providerModel', { provider: provider.displayName }),
+        ),
+      );
+      items.push(
+        slashArgSuggestion(
+          query,
+          `/${model}`,
+          t('slash.arg.currentProviderModel', { providerId: provider.id }),
+        ),
+      );
+    }
+  }
+  return items;
+}
+
+function commandHelpSuggestions(
+  query: string,
+  commands: readonly SlashCommandMeta[],
+  t: Translate,
+): SlashPickerItem[] {
+  return commands.flatMap((command) => [
+    slashArgSuggestion(query, command.name, slashCommandDescription(command, t)),
+    ...(command.aliases ?? []).map((alias) =>
+      slashArgSuggestion(query, alias, t('slash.arg.aliasFor', { command: command.name })),
+    ),
+  ]);
+}
+
+function buildSlashArgSuggestions(
+  query: string,
+  providers: readonly ProviderInfo[],
+  sessions: readonly SessionMeta[],
+  commands: readonly SlashCommandMeta[],
+  t: Translate,
+): readonly SlashPickerItem[] {
+  const active = slashArgCompletion(query);
+  if (!active) return [];
+  const { command, rawCommand, prefix, options } = active;
+  const opt = (label: string, description: string): SlashPickerItem =>
+    slashArgSuggestion(query, label, description);
+
+  let suggestions: readonly SlashPickerItem[];
+  switch (command) {
+    case 'help':
+      suggestions = commandHelpSuggestions(query, commands, t);
+      break;
+    case 'provider':
+      suggestions = providerSuggestions(query, providers, true, t);
+      break;
+    case 'model':
+      suggestions = [
+        opt('default', t('slash.arg.model.default')),
+        opt('list', t('slash.arg.model.list')),
+        ...providerSuggestions(query, providers, true, t),
+      ];
+      break;
+    case 'fallback':
+      suggestions = [
+        opt('status', t('slash.arg.fallback.status')),
+        opt('off', t('slash.arg.fallback.off')),
+        ...providerSuggestions(query, providers, false, t),
+      ];
+      break;
+    case 'load':
+    case 'delete':
+      suggestions = sessionSuggestions(query, sessions, t);
+      break;
+    default:
+      suggestions = options.map((label) =>
+        opt(label, t('slash.arg.optionForCommand', { command: rawCommand, option: label })),
+      );
+  }
+  return filterSlashArgItems(suggestions, prefix);
+}
+
+/** Synchronous read so already-loaded consumers render the right reference kind on first paint. */
+export function peekSlashCommands(root = useAppStore.getState().currentProjectPath) {
+  return lastCommands?.root === root ? (lastCommands?.list ?? null) : null;
+}
+
+export async function loadSlashCommands(
+  root = useAppStore.getState().currentProjectPath,
+): Promise<SlashCommandMeta[]> {
+  if (!window.kodaxSpace) return [];
+  const request = ++catalogRequest;
+  const result = await readCatalog('slash.discover', root ? { projectRoot: root } : undefined);
+  if (!result.ok) throw new Error(result.error.message);
+  const list = result.data.commands;
+  if (request === catalogRequest) lastCommands = { root, list };
+  return list;
+}
+
+export function SlashCommandPopover(props: SlashCommandPopoverProps): JSX.Element | null {
+  const { t } = useI18n();
+  const { onPick, registerKeyHandler } = props;
+  const [items, setItems] = useState<readonly SlashPickerItem[]>([]);
+  const [workflowLibrary, setWorkflowLibrary] = useState<WorkflowLibraryLite | null>(null);
+  const [workflowRuns, setWorkflowRuns] = useState<readonly WorkflowRunT[]>([]);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error' | 'skills-failed'>(
+    'loading',
+  );
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const projectRoot = useAppStore((s) => s.currentProjectPath);
+  const currentSessionId = useAppStore((s) => s.currentSessionId);
+  const providers = useAppStore((s) => s.providers);
+  const sessions = useAppStore((s) => s.sessions);
+  const listRef = useRef<HTMLDivElement>(null);
+  const workflowMode = /^\/workflow(?:\s|$)/i.test(props.query.trimStart());
+  const slashArgMode = !workflowMode && /^\/[^\s]+\s/.test(props.query.trimStart());
+
+  // 启动时拉两份：slash + skills，合成 unified picker list（按 name 字典序）
+  useEffect(() => {
+    if (!projectRoot) {
+      setItems([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadState('loading');
+    setItems([]);
+    // A Skill failure must not hide local commands. Keep Enter guarded for an empty result.
+    void Promise.all([
+      loadSlashCommands(projectRoot),
+      readCatalog('skill.discover', { projectRoot, forceReload: true }),
+    ])
+      .then(([cmds, result]) => {
+        if (cancelled) return;
+        const skills = result.ok ? result.data.skills : [];
+        const merged: SlashPickerItem[] = [
+          ...cmds.map((c): SlashPickerItem => ({ kind: 'slash', meta: c })),
+          ...skills.map((s): SlashPickerItem => {
+            const token = skillInsertToken(s, cmds);
+            return { kind: 'skill', meta: s, token, insertText: token.value + ' ' };
+          }),
+        ];
+        merged.sort(
+          (a, b) =>
+            (a.kind === 'slash' ? 0 : 1) - (b.kind === 'slash' ? 0 : 1) ||
+            pickerItemName(a).localeCompare(pickerItemName(b)),
+        );
+        setItems(merged);
+        setLoadState(result.ok ? 'ready' : 'skills-failed');
+      })
+      .catch(() => {
+        if (!cancelled) setLoadState('error');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectRoot]);
+
+  useEffect(() => {
+    if (!workflowMode || !projectRoot || !window.kodaxSpace) {
+      setWorkflowLibrary(null);
+      setWorkflowRuns([]);
+      return;
+    }
+    let cancelled = false;
+    const libraryPromise = window.kodaxSpace.invoke('workflow.library', { projectRoot });
+    const runsPromise = currentSessionId
+      ? window.kodaxSpace.invoke('workflow.list', { sessionId: currentSessionId })
+      : Promise.resolve(null);
+    void Promise.all([libraryPromise, runsPromise]).then(([libraryResult, runsResult]) => {
+      if (cancelled) return;
+      setWorkflowLibrary(libraryResult.ok ? libraryResult.data : null);
+      setWorkflowRuns(runsResult?.ok ? runsResult.data.runs : []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [workflowMode, projectRoot, currentSessionId]);
+
+  // query 变化重置选中索引
+  useEffect(() => {
+    setSelectedIdx(0);
+  }, [props.query]);
+
+  // KodaX skills can be invoked directly as `/<name>`.
+  // Filter 模式两条:
+  //   - 用户输入 `/skill:<前缀>` → 兼容旧 namespace, 只列 skills
+  //   - 用户输入 `/<前缀>`        → 同时列 slash commands + skills (前缀匹配 name)
+  // Skill 显示可用短名，选择后始终保留 /skill: 前缀。
+  const queryLower = props.query.toLowerCase();
+  const skillNamespaceMatch = queryLower.match(/^\/skill:(.*)$/);
+  const skillOnlyMode = skillNamespaceMatch !== null;
+  const prefix = skillOnlyMode ? skillNamespaceMatch[1]! : queryLower.replace(/^\//, '');
+  const commandMetas = items.flatMap((item) => (item.kind === 'slash' ? [item.meta] : []));
+  const filtered = workflowMode
+    ? buildWorkflowSuggestions(props.query, workflowLibrary, workflowRuns, t)
+    : slashArgMode
+      ? buildSlashArgSuggestions(props.query, providers, sessions, commandMetas, t)
+      : items.filter((c) => {
+          if (skillOnlyMode && c.kind !== 'skill') return false;
+          if (c.kind === 'workflow') return false;
+          if (c.kind === 'slash-arg') return false;
+          if (c.kind === 'slash') {
+            return (
+              c.meta.name.toLowerCase().startsWith(prefix) ||
+              (c.meta.aliases ?? []).some((alias) => alias.toLowerCase().startsWith(prefix))
+            );
+          }
+          return c.meta.name.toLowerCase().startsWith(prefix);
+        });
+
+  // 上下键 / Tab / Esc 键盘处理
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): boolean => {
+      if (e.isComposing) return false;
+      if (filtered.length === 0) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          onPick(null);
+          return true;
+        }
+        if (loadState !== 'ready' && e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault();
+          return true;
+        }
+        return false;
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedIdx((i) => Math.min(i + 1, filtered.length - 1));
+        return true;
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedIdx((i) => Math.max(i - 1, 0));
+        return true;
+      } else if (
+        e.key === 'Tab' ||
+        (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey)
+      ) {
+        // Accept a candidate without also sending; Shift+Enter remains newline.
+        const item = filtered[selectedIdx];
+        if (item) {
+          e.preventDefault();
+          onPick(item);
+          return true;
+        }
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        onPick(null);
+        return true;
+      }
+      return false;
+    };
+    registerKeyHandler?.(onKey);
+    return () => registerKeyHandler?.(null);
+  }, [filtered, selectedIdx, loadState, onPick, registerKeyHandler]);
+
+  // 选中项 scroll-into-view
+  useEffect(() => {
+    if (!listRef.current) return;
+    const el = listRef.current.querySelector<HTMLDivElement>(`[data-slash-idx="${selectedIdx}"]`);
+    const list = listRef.current;
+    if (!el) return;
+    const itemRect = el.getBoundingClientRect();
+    const listRect = list.getBoundingClientRect();
+    if (itemRect.top < listRect.top) list.scrollTop += itemRect.top - listRect.top;
+    else if (itemRect.bottom > listRect.bottom) list.scrollTop += itemRect.bottom - listRect.bottom;
+  }, [selectedIdx]);
+
+  if (!projectRoot) return null;
+
+  return (
+    <div className="composer-completions" role="listbox" aria-label={t('slash.commandsAndSkills')}>
+      <div className="composer-completion-heading">{t('slash.commandsAndSkills')}</div>
+      <div className="composer-completion-list" ref={listRef}>
+        {loadState === 'skills-failed' && (
+          <div role="alert" className="px-3 py-2 text-xs text-warn">
+            {t('catalog.skillsFailed')}
+          </div>
+        )}
+        {filtered.length === 0 && loadState !== 'skills-failed' && (
+          <div className="composer-completion-empty">
+            {t(
+              loadState === 'loading'
+                ? 'composer.searching'
+                : loadState === 'error'
+                  ? 'composer.searchFailed'
+                  : 'composer.noMatches',
+            )}
+          </div>
+        )}
+        {filtered.map((item, idx) => {
+          const selected = idx === selectedIdx;
+          const name =
+            item.kind === 'workflow' || item.kind === 'slash-arg' ? item.label : item.meta.name;
+          const description =
+            item.kind === 'workflow' || item.kind === 'slash-arg'
+              ? item.description
+              : item.kind === 'slash'
+                ? slashCommandDescription(item.meta, t)
+                : item.meta.description;
+          const argsHint =
+            item.kind === 'workflow' || item.kind === 'slash-arg'
+              ? item.argsHint
+              : item.kind === 'slash'
+                ? item.meta.argsHint
+                : item.meta.argumentHint;
+          const displayName =
+            item.kind === 'workflow' || item.kind === 'slash-arg'
+              ? item.label
+              : item.kind === 'skill'
+                ? item.token.label
+                : `/${item.meta.name}`;
+          return (
+            <div key={`${item.kind}:${name}`}>
+              {(idx === 0 || filtered[idx - 1]?.kind !== item.kind) &&
+                (item.kind === 'slash' || item.kind === 'skill') && (
+                  <div className="composer-completion-heading">
+                    {t(item.kind === 'skill' ? 'attach.skills' : 'attach.slashCommands')}
+                  </div>
+                )}
+              <div
+                data-slash-idx={idx}
+                data-completion-kind={item.kind}
+                role="option"
+                aria-selected={selected}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  props.onPick(item);
+                }}
+                onPointerMove={() => setSelectedIdx(idx)}
+                className={`composer-completion-row ${selected ? 'is-active' : ''}`}
+              >
+                {item.kind === 'skill' ? (
+                  <BookOpen size={16} aria-hidden />
+                ) : (
+                  <Terminal size={16} aria-hidden />
+                )}
+                <span className="composer-completion-copy">
+                  <span className="composer-completion-name">
+                    {/* Skill names may use /skill:name when needed to avoid command conflicts. */}
+                    {displayName}
+                  </span>
+                  {argsHint && (
+                    <span className="ml-2 text-[11px] text-fg-muted font-mono">{argsHint}</span>
+                  )}
+                  <span className="composer-completion-description">{description}</span>
+                </span>
+                <span className="ml-auto text-[9px] text-fg-faint uppercase">
+                  {item.kind === 'workflow'
+                    ? 'workflow'
+                    : item.kind === 'slash-arg'
+                      ? 'arg'
+                      : item.kind === 'slash'
+                        ? item.meta.source === 'user'
+                          ? 'user'
+                          : ''
+                        : item.meta.source}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="composer-completion-footer">{t('atPath.insertNavigateHint')} · Esc</div>
+    </div>
+  );
+}

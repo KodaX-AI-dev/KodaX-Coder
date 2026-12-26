@@ -1,0 +1,2739 @@
+/* highlight.js dark theme for code blocks in markdown.
+   atom-one-dark 与项目 zinc-950 配色协调；rehype-highlight 注入 .hljs-* class，这里提供颜色。
+   @import 必须放在最前——postcss 规则：@import 之前只能有 @charset / @layer 声明。 */
+@import 'highlight.js/styles/atom-one-dark.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Work mode is chosen once; confirmed selection moves only after Host acknowledgement. */
+.work-mode-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.work-mode-segments {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0;
+  padding: 3px;
+  border: 1px solid rgb(var(--border-default));
+  border-radius: 9px;
+  background: rgb(var(--surface-2));
+  isolation: isolate;
+}
+.work-mode-highlight {
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc((100% - 6px) / 2);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
+  border-radius: 6px;
+  transform: translateX(calc(var(--work-mode-index) * 100%));
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+  z-index: -1;
+}
+.tool-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 2px 9px;
+  border: 1px solid rgb(var(--border-default));
+  border-radius: 9px;
+  background: rgb(var(--surface-2));
+  font-size: 12px;
+  white-space: nowrap;
+  color: rgb(var(--fg-secondary));
+  transition:
+    color 160ms,
+    background-color 160ms,
+    border-color 160ms,
+    opacity 160ms;
+}
+.tool-mode-toggle[aria-pressed='true'] {
+  color: rgb(var(--fg-primary));
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.tool-mode-toggle:hover:not(:disabled) {
+  color: rgb(var(--accent-ink));
+}
+.tool-mode-toggle:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.tool-mode-toggle:focus-visible {
+  outline: 2px solid rgb(var(--accent-ink));
+  outline-offset: 1px;
+}
+.work-mode-segments button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: rgb(var(--fg-secondary));
+  transition:
+    color 160ms,
+    opacity 160ms;
+}
+.work-mode-segments button[aria-checked='true'] {
+  color: rgb(var(--fg-primary));
+}
+.work-mode-segments button:hover:not(:disabled) {
+  color: rgb(var(--accent-ink));
+}
+.work-mode-segments button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.work-mode-segments button:focus-visible {
+  outline: 2px solid rgb(var(--accent-ink));
+  outline-offset: 1px;
+}
+.work-mode-experimental {
+  padding: 1px 3px;
+  border-radius: 3px;
+  font-size: 10px;
+  background: var(--accent-soft);
+  color: rgb(var(--accent-ink));
+}
+.work-mode-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  font-size: 12px;
+  color: rgb(var(--fg-secondary));
+}
+@media (prefers-reduced-motion: reduce) {
+  .work-mode-highlight,
+  .work-mode-segments button {
+    transition: none;
+  }
+}
+
+/* Composer objects share the existing warm paper/graphite palette. */
+.composer-editor {
+  min-height: 64px;
+  max-height: 312px;
+  overflow-y: auto;
+  padding: 4px 4px 8px;
+  outline: none;
+  font-size: 14px;
+  line-height: 26px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: rgb(var(--fg-primary));
+}
+.composer-editor[aria-readonly='true'] {
+  opacity: 0.7;
+}
+.composer-editor:has(> p:only-child > br:only-child)::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  pointer-events: none;
+  color: rgb(var(--fg-muted));
+}
+.composer-paragraph {
+  margin: 0;
+}
+.composer-token {
+  display: inline-block;
+  vertical-align: top;
+  font-weight: 500;
+  max-width: min(60%, 280px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin: 0 1px;
+  border-radius: 4px;
+  color: rgb(var(--composer-token-ink));
+  font-size: inherit;
+  line-height: inherit;
+  cursor: default;
+}
+/* Icons from installed Lucide (ISC); decoration preserves Lexical text DOM. */
+.composer-token::before {
+  content: '';
+  display: inline-block;
+  /* Labels are mostly lowercase: a cap-height icon centred on x-height reads level with them. */
+  width: 0.875em;
+  height: 0.875em;
+  vertical-align: -0.1em;
+  margin-right: 4px;
+  background: currentColor;
+  mask: var(--composer-icon) center / contain no-repeat;
+  color: inherit;
+  user-select: none;
+}
+.composer-token[data-composer-token='file'] {
+  --composer-token-ink: var(--composer-file-ink);
+  --composer-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M6%2022a2%202%200%200%201-2-2V4a2%202%200%200%201%202-2h8a2.4%202.4%200%200%201%201.704.706l3.588%203.588A2.4%202.4%200%200%201%2020%208v12a2%202%200%200%201-2%202z%22%2F%3E%3Cpath%20d%3D%22M14%202v5a1%201%200%200%200%201%201h5%22%2F%3E%3Cpath%20d%3D%22M10%209H8%22%2F%3E%3Cpath%20d%3D%22M16%2013H8%22%2F%3E%3Cpath%20d%3D%22M16%2017H8%22%2F%3E%3C%2Fsvg%3E');
+}
+.composer-token[data-composer-token='folder'] {
+  --composer-token-ink: var(--composer-file-ink);
+  --composer-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M20%2020a2%202%200%200%200%202-2V8a2%202%200%200%200-2-2h-7.9a2%202%200%200%201-1.69-.9L9.6%203.9A2%202%200%200%200%207.93%203H4a2%202%200%200%200-2%202v13a2%202%200%200%200%202%202Z%22%2F%3E%3C%2Fsvg%3E');
+}
+.composer-token[data-composer-token='skill'] {
+  --composer-token-ink: var(--composer-skill-ink);
+  --composer-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%207v14%22%2F%3E%3Cpath%20d%3D%22M3%2018a1%201%200%200%201-1-1V4a1%201%200%200%201%201-1h5a4%204%200%200%201%204%204%204%204%200%200%201%204-4h5a1%201%200%200%201%201%201v13a1%201%200%200%201-1%201h-6a3%203%200%200%200-3%203%203%203%200%200%200-3-3z%22%2F%3E%3C%2Fsvg%3E');
+}
+.composer-token[data-composer-token='command'] {
+  --composer-token-ink: var(--accent-ink);
+  --composer-icon: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.7%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%2019h8%22%2F%3E%3Cpath%20d%3D%22m4%2017%206-6-6-6%22%2F%3E%3C%2Fsvg%3E');
+}
+.composer-token:hover {
+  background: rgb(var(--composer-token-ink) / 0.08);
+}
+.composer-token::selection {
+  background: rgb(var(--composer-token-ink) / 0.2);
+  color: rgb(var(--fg-primary));
+}
+/* History keeps the sent `/`, `/skill:` or `@dir/` text for find and tests, but shows the label. */
+.composer-token-wire {
+  display: none;
+}
+/* History receipts can shrink to their contents; a composer-relative 60% clips short commands. */
+.composer-token.conversation-reference {
+  max-width: min(100%, 280px);
+}
+/* Attached files read as a chip; a long name truncates its stem, not its extension. */
+.composer-token.conversation-file-reference {
+  display: inline-flex;
+  align-items: baseline;
+  max-width: min(100%, 360px);
+  padding: 0 6px;
+  background: rgb(var(--composer-token-ink) / 0.08);
+}
+.composer-token.conversation-file-reference:hover {
+  background: rgb(var(--composer-token-ink) / 0.16);
+}
+.composer-token.conversation-file-reference::before {
+  flex: none;
+  align-self: center;
+}
+.conversation-reference-stem {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.conversation-reference-ext {
+  flex: none;
+}
+.composer-completions {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  width: min(460px, 100%);
+  max-height: min(360px, 48vh);
+  overflow: hidden;
+  margin-bottom: 10px;
+  padding: 5px;
+  z-index: 50;
+  background: rgb(var(--surface-4));
+  border: 1px solid rgb(var(--border-strong));
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.16);
+  color: rgb(var(--fg-primary));
+  font-size: 13px;
+}
+.composer-completions ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.composer-completion-list {
+  min-height: 0;
+  overflow-y: auto;
+}
+.composer-completion-heading,
+.composer-completion-footer {
+  flex-shrink: 0;
+}
+.composer-completion-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 7px;
+  text-align: left;
+  cursor: pointer;
+}
+.composer-completion-row.is-active {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
+}
+.composer-completion-row > svg,
+.composer-completion-kind {
+  flex-shrink: 0;
+  color: rgb(var(--fg-muted));
+}
+.composer-completion-kind {
+  width: 16px;
+  text-align: center;
+  font-family: var(--mono);
+}
+.composer-completion-copy {
+  display: block;
+  min-width: 0;
+  flex: 1;
+}
+.composer-completion-name {
+  font-size: 14px;
+  font-weight: 500;
+}
+.composer-completion-description {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgb(var(--fg-muted));
+  font-size: 12px;
+}
+.composer-completion-heading,
+.composer-completion-footer {
+  padding: 6px 9px;
+  font-size: 11px;
+  color: rgb(var(--fg-muted));
+}
+.composer-completion-footer {
+  border-top: 1px solid rgb(var(--border-default));
+  margin-top: 4px;
+}
+.composer-completion-empty {
+  padding: 14px 9px;
+  color: rgb(var(--fg-muted));
+}
+.composer-token-details {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: 51;
+  width: min(440px, 100%);
+  padding: 12px;
+  border: 1px solid rgb(var(--border-strong));
+  border-radius: 10px;
+  background: rgb(var(--surface-4));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.composer-token-details button {
+  min-height: 28px;
+  margin: 8px 12px 0 0;
+  color: rgb(var(--accent-ink));
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
+  body {
+    font-family: var(--ui);
+    font-size: 13.5px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* ============================================================
+     F054 视觉系统刷新 — 单一 token 源 (refined dark+light)
+     :root = light (默认)，<html class="dark"> = dark 覆盖。
+     RGB-triplet 格式 (Tailwind <alpha-value> 要求空格分隔 0-255)。
+     设计依据 + 原型: docs/design/visual-refresh-prototype.html
+     —— 浅色非反转：白内容 + 灰 chrome；off-black 文字；琥珀金 fill 保亮金质感。
+
+     降风险策略：旧 token 名 (surface / fg-x / border-x / hover-bg) 不重命名，
+       只重指到新刻度；新增 surface-4 / accent 系 / fg-faint / code / syntax。
+       于是未迁移组件 (含下方 zinc 反转层) 零改动即换肤。
+     ============================================================ */
+  :root {
+    /* —— 表面：4 层 (白内容 + 灰 chrome)。旧名复用，surface-4 为浮层级 —— */
+    --surface: 252 251 248; /* warm paper canvas */
+    --surface-2: 243 242 238; /* chrome */
+    --surface-3: 234 233 226; /* inset */
+    --surface-4: 255 255 255; /* float 弹窗/下拉 (配 shadow) */
+
+    /* —— 文字：off-black，三级 + faint —— */
+    --fg-primary: 36 36 33;
+    --fg-secondary: 98 98 91;
+    --fg-muted: 112 112 104;
+    --fg-faint: 149 148 139;
+
+    /* Inline references: category inks, independent of execution/status colors. */
+    --composer-file-ink: 26 112 184;
+    --composer-skill-ink: 116 83 176;
+
+    /* —— 边框：旧名保留不透明等价值；半透明版给手写工具类 —— */
+    --border-default: 222 221 213;
+    --border-strong: 201 199 188;
+    --hover-bg: 234 233 226;
+    --border-subtle-rgba: rgba(17, 17, 20, 0.07);
+    --border-rgba: rgba(17, 17, 20, 0.12);
+
+    /* —— 品牌强调色：琥珀金。fill 亮金 / ink 取深档保白底 AA / fg 为 fill 上的字 —— */
+    --accent: 226 182 109;
+    --accent-ink: 128 85 27;
+    --accent-fg: 42 29 5;
+    --accent-soft: rgba(245, 166, 35, 0.14);
+    --accent-border: rgba(245, 166, 35, 0.42);
+    --accent-glow: rgba(245, 166, 35, 0.42);
+
+    /* —— 语义调色板 (白底加深档)。F054 #1：收编原彩虹字面色，每色一义 —— */
+    --ok: 31 157 82; /* 成功/完成 ← emerald/green */
+    --run: 31 143 214; /* 运行/活跃(带动画) ← sky */
+    --info: 37 99 235; /* 链接/信息/选中 ← blue */
+    --thinking: 147 51 234; /* 推理/AMA/slash ← purple/violet */
+    --warn: 201 138 9; /* 警告/脏状态 ← amber(警告语境)/orange */
+    --danger: 220 77 77; /* 错误/失败 ← red/rose */
+
+    /* Context 构成专用六色：在 7px 图例点与 11px 堆叠条上仍保持可辨识。 */
+    --context-system: 147 51 234;
+    --context-tools: 37 99 235;
+    --context-skills: 13 148 136;
+    --context-transcript: 31 157 82;
+    --context-request: 220 77 77;
+    --context-results: 166 106 0;
+
+    /* —— 代码 / diff / 语法 (atom-one-light) —— */
+    --code-bg: 246 246 248;
+    --content-material-bg: rgba(255, 255, 255, 0.62);
+    --content-material-bg-strong: rgba(247, 247, 248, 0.78);
+    --content-material-border: rgba(17, 17, 20, 0.08);
+    --content-material-highlight: rgba(245, 166, 35, 0.065);
+    --content-code-bg: rgba(246, 246, 248, 0.72);
+    --content-code-highlight: rgba(37, 99, 235, 0.035);
+    --markdown-code-fg: 51 57 68;
+    --markdown-inline-code-bg: rgba(71, 85, 105, 0.08);
+    --markdown-inline-code-fg: 51 65 85;
+    --markdown-inline-code-border: rgba(71, 85, 105, 0.16);
+    --markdown-quote-bg: rgba(37, 99, 235, 0.035);
+    --markdown-quote-fg: 82 88 99;
+    --markdown-quote-border: rgba(37, 99, 235, 0.3);
+    --diff-bg: 251 251 252;
+    --add-bg: rgba(31, 157, 82, 0.1);
+    --add-fg: 21 127 59;
+    --del-bg: rgba(220, 77, 77, 0.09);
+    --del-fg: 179 38 30;
+
+    color-scheme: light;
+
+    /* —— shared (不随主题变) —— */
+    --ui:
+      'Geist Variable', 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+      'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', 'Noto Sans SC',
+      Roboto, sans-serif;
+    --mono:
+      'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas,
+      monospace;
+    --ease: cubic-bezier(0.4, 0, 0.2, 1);
+
+    /* ============================================================
+       F068 对话流全量交互动画 — motion token（镜像 lib/motion.ts 常量）
+       改这里 = 全局调参；keyframe / 工具类引用变量而非魔数。
+       ============================================================ */
+    --motion-fast: 150ms; /* 微反馈：caret 旋转、copy 脉冲、ring 出现 */
+    --motion-normal: 260ms; /* 主力：消息入场、marker pop、状态 crossfade */
+    --motion-slow: 380ms; /* 大面板：cluster / thinking 折叠展开 */
+    --ease-expo: cubic-bezier(0.16, 1, 0.3, 1); /* expoOut：物理重量感 */
+    --ease-overshoot: cubic-bezier(0.34, 1.56, 0.64, 1); /* 弹性 toggle / pop */
+    --ease-spring: cubic-bezier(0.34, 1.3, 0.64, 1); /* spring 近似（弱 overshoot） */
+  }
+  html.dark {
+    --surface: 24 24 23; /* graphite canvas */
+    --surface-2: 19 19 19; /* chrome */
+    --surface-3: 36 36 34; /* inset */
+    --surface-4: 40 40 37; /* float */
+
+    --fg-primary: 238 237 233;
+    --composer-file-ink: 143 197 239;
+    --composer-skill-ink: 189 165 230;
+    --fg-secondary: 174 173 165;
+    --fg-muted: 149 148 139;
+    --fg-faint: 116 115 107;
+
+    --border-default: 48 48 44;
+    --border-strong: 73 73 65;
+    --hover-bg: 37 37 34;
+    --border-subtle-rgba: rgba(255, 255, 255, 0.055);
+    --border-rgba: rgba(255, 255, 255, 0.1);
+
+    --accent: 226 182 109;
+    --accent-ink: 226 182 109;
+    --accent-fg: 26 20 7;
+    --accent-soft: rgba(245, 181, 68, 0.12);
+    --accent-border: rgba(245, 181, 68, 0.34);
+    --accent-glow: rgba(245, 181, 68, 0.3);
+
+    --ok: 74 222 128;
+    --run: 76 194 255;
+    --info: 96 165 250;
+    --thinking: 192 132 252;
+    --warn: 251 191 36;
+    --danger: 248 113 113;
+
+    --context-system: 192 132 252;
+    --context-tools: 96 165 250;
+    --context-skills: 45 212 191;
+    --context-transcript: 74 222 128;
+    --context-request: 248 113 113;
+    --context-results: 251 191 36;
+
+    --code-bg: 14 14 16;
+    --content-material-bg: rgba(21, 21, 24, 0.56);
+    --content-material-bg-strong: rgba(29, 29, 33, 0.66);
+    --content-material-border: rgba(255, 255, 255, 0.08);
+    --content-material-highlight: rgba(245, 181, 68, 0.055);
+    --content-code-bg: rgba(14, 14, 16, 0.7);
+    --content-code-highlight: rgba(96, 165, 250, 0.04);
+    --markdown-code-fg: 218 221 227;
+    --markdown-inline-code-bg: rgba(148, 163, 184, 0.1);
+    --markdown-inline-code-fg: 203 213 225;
+    --markdown-inline-code-border: rgba(148, 163, 184, 0.18);
+    --markdown-quote-bg: rgba(96, 165, 250, 0.055);
+    --markdown-quote-fg: 184 190 200;
+    --markdown-quote-border: rgba(96, 165, 250, 0.32);
+    --diff-bg: 14 14 16;
+    --add-bg: rgba(74, 222, 128, 0.07);
+    --add-fg: 134 239 172;
+    --del-bg: rgba(248, 113, 113, 0.06);
+    --del-fg: 252 165 165;
+
+    color-scheme: dark;
+  }
+}
+
+/* ============================================================
+   Overlay 自动隐藏滚动条 — macOS / Linear / Arc 式「滚才浮现、停就隐去」。
+   现代感的核心是「行为」不是「长相」：静止时完全隐形（不像老式那样常驻），
+   滚动时细圆条淡入、空闲 ~0.7s 淡出，鼠标触达边缘 gutter 时也浮现以便抓取。
+
+   分工：
+     - 行为：lib/scrollbarAutoHide.ts 在滚动容器上打 [data-scrolling="true"]，空闲移除。
+     - 视觉：下面 CSS。thumb 静止全透明 → [data-scrolling] / hover gutter 时浮现，
+       background-color 过渡负责淡入淡出。background-clip: padding-box + 透明 border
+       让可见滑块比 gutter 更细（悬浮胶囊感）。颜色走 theme token，light/dark 自适应。
+   作用域：原生 overflow 容器（含 xterm viewport）。Monaco 自绘 slider，不受影响。
+   gutter 仅在内容真的溢出时占位（overflow:auto 默认行为），不溢出时内容仍占满宽。
+
+   ⚠️ 关键：绝不要设 scrollbar-width / scrollbar-color。Chromium 121+（Electron 33 =
+   Chromium 130）一旦见到这两个标准属性，就改用「标准滚动条」并彻底忽略 ::-webkit-scrollbar
+   伪元素——而标准滚动条不支持 border-radius，thumb 会渲染成方角。只有保持纯 webkit 伪元素
+   路径，border-radius 才生效、才能做出 macOS 那种圆角胶囊。Electron 永远是 Chromium，
+   不需要 Firefox 的 scrollbar-width 兼容。
+   ============================================================ */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-button {
+  display: none; /* 去掉老式两端箭头 */
+}
+/* 静止态：thumb 全透明，仅占 gutter 位但不可见 */
+::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border: 2.5px solid transparent; /* 透明 border + clip → 可见胶囊 5px，浮在 10px gutter 中 */
+  background-clip: padding-box;
+  border-radius: 999px; /* 圆角胶囊（仅 webkit 伪元素路径支持，故上面禁用 scrollbar-width）*/
+  transition: background-color 320ms var(--ease, ease);
+}
+/* 浮现态：① 正在滚动（JS 打的属性） ② 鼠标触达边缘 gutter（hover thumb）*/
+[data-scrolling='true']::-webkit-scrollbar-thumb {
+  background-color: rgb(var(--fg-faint) / 0.7);
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(var(--fg-muted) / 0.9);
+}
+::-webkit-scrollbar-thumb:active {
+  background-color: rgb(var(--fg-secondary) / 1);
+}
+
+/* F054: zinc 反转 hack 已删除 —— 组件已全量迁移到语义 token (bg-surface / text-fg-* /
+   border-border-* / hover:bg-hover-bg)，这些 token 本身 theme-aware，不再需要 light-mode
+   逐类反转。(grep "zinc-" renderer/src 仅余注释与 Monaco 主题 hex。) */
+
+/* highlight.js 浅色 token 覆盖 — atom-one-dark.css 通过 @import 加载，
+   规则字面是 .hljs / .hljs-keyword 等不带 dark 限定，在 light 模式仍生效。
+   下面这一组用 atom-one-light 调色板 (https://highlightjs.org) 在 light 模式覆盖。 */
+html:not(.dark) .hljs {
+  color: #383a42;
+  background: rgb(244 244 245); /* zinc-100 */
+}
+html:not(.dark) .hljs-comment,
+html:not(.dark) .hljs-quote {
+  color: #a0a1a7;
+  font-style: italic;
+}
+html:not(.dark) .hljs-doctag,
+html:not(.dark) .hljs-keyword,
+html:not(.dark) .hljs-formula {
+  color: #a626a4;
+}
+html:not(.dark) .hljs-section,
+html:not(.dark) .hljs-name,
+html:not(.dark) .hljs-selector-tag,
+html:not(.dark) .hljs-deletion,
+html:not(.dark) .hljs-subst {
+  color: #e45649;
+}
+html:not(.dark) .hljs-literal {
+  color: #0184bb;
+}
+html:not(.dark) .hljs-string,
+html:not(.dark) .hljs-regexp,
+html:not(.dark) .hljs-addition,
+html:not(.dark) .hljs-attribute,
+html:not(.dark) .hljs-meta .hljs-string {
+  color: #50a14f;
+}
+html:not(.dark) .hljs-built_in,
+html:not(.dark) .hljs-class .hljs-title {
+  color: #c18401;
+}
+html:not(.dark) .hljs-attr,
+html:not(.dark) .hljs-variable,
+html:not(.dark) .hljs-template-variable,
+html:not(.dark) .hljs-type,
+html:not(.dark) .hljs-selector-class,
+html:not(.dark) .hljs-selector-attr,
+html:not(.dark) .hljs-selector-pseudo,
+html:not(.dark) .hljs-number {
+  color: #986801;
+}
+html:not(.dark) .hljs-symbol,
+html:not(.dark) .hljs-bullet,
+html:not(.dark) .hljs-link,
+html:not(.dark) .hljs-meta,
+html:not(.dark) .hljs-selector-id,
+html:not(.dark) .hljs-title {
+  color: #4078f2;
+}
+html:not(.dark) .hljs-emphasis {
+  font-style: italic;
+}
+html:not(.dark) .hljs-strong {
+  font-weight: bold;
+}
+html:not(.dark) .hljs-link {
+  text-decoration: underline;
+}
+
+/* Custom titlebar 拖动 — main.ts 用 titleBarStyle: 'hidden' + titleBarOverlay 隐掉系统 chrome。
+   .app-titlebar 自身可拖窗 (-webkit-app-region: drag)；按钮/输入等需 'no-drag'。 */
+.app-titlebar {
+  -webkit-app-region: drag;
+}
+.app-titlebar.glass {
+  background:
+    linear-gradient(
+      180deg,
+      rgb(var(--surface-2) / calc(0.82 * var(--glass-alpha) + 0.12)),
+      rgb(var(--surface-2) / calc(0.52 * var(--glass-alpha) + 0.08)) 62%,
+      rgb(var(--surface) / 0.3)
+    ),
+    linear-gradient(90deg, rgb(var(--accent) / 0.055), transparent 28%);
+}
+html:not(.dark) .app-titlebar.glass {
+  background:
+    linear-gradient(
+      180deg,
+      rgb(var(--surface-2) / calc(0.9 * var(--glass-alpha) + 0.08)),
+      rgb(var(--surface-2) / calc(0.62 * var(--glass-alpha) + 0.08)) 62%,
+      rgb(var(--surface) / 0.42)
+    ),
+    linear-gradient(90deg, rgb(var(--accent) / 0.06), transparent 30%);
+}
+.app-titlebar.glass::before,
+.app-titlebar.glass::after {
+  display: none;
+}
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+.app-titlebar button,
+.app-titlebar input,
+.app-titlebar a {
+  -webkit-app-region: no-drag;
+}
+/* Lightweight material for markdown content inside the scroll stream.
+   Keep this blur-free: these blocks move while scrolling, unlike static chrome glass. */
+.content-material {
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 46%),
+    linear-gradient(90deg, var(--content-material-highlight), transparent 42%),
+    var(--content-material-bg);
+  border-color: var(--content-material-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 1px 2px rgba(0, 0, 0, 0.08);
+}
+html:not(.dark) .content-material {
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.68), rgba(255, 255, 255, 0) 50%),
+    linear-gradient(90deg, var(--content-material-highlight), transparent 42%),
+    var(--content-material-bg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 1px 2px rgba(17, 17, 20, 0.055);
+}
+.content-code {
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0) 46%),
+    linear-gradient(90deg, var(--content-code-highlight), transparent 36%), var(--content-code-bg);
+  border-color: var(--content-material-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.12);
+}
+html:not(.dark) .content-code {
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0) 52%),
+    linear-gradient(90deg, var(--content-code-highlight), transparent 36%), var(--content-code-bg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    inset 0 -1px 0 rgba(17, 17, 20, 0.045);
+}
+.content-table {
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 48%),
+    linear-gradient(90deg, var(--content-material-highlight), transparent 40%),
+    var(--content-material-bg);
+  border-color: var(--content-material-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 1px 2px rgba(0, 0, 0, 0.07);
+}
+html:not(.dark) .content-table {
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0) 50%),
+    linear-gradient(90deg, var(--content-material-highlight), transparent 40%),
+    var(--content-material-bg);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.82),
+    0 1px 2px rgba(17, 17, 20, 0.045);
+}
+.content-table-head {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0)),
+    var(--content-material-bg-strong);
+}
+html:not(.dark) .content-table-head {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.12)),
+    var(--content-material-bg-strong);
+}
+.content-table tbody > tr + tr {
+  border-top-color: var(--content-material-border);
+}
+.content-table-body > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--content-material-border);
+}
+.content-copy-button {
+  color: rgb(var(--fg-secondary));
+  background: var(--content-material-bg-strong);
+  border: 1px solid var(--content-material-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.content-copy-button:hover,
+.content-copy-button:focus-visible {
+  color: rgb(var(--fg-primary));
+  background: rgb(var(--hover-bg) / 0.72);
+}
+.content-copy-button:focus-visible {
+  outline: 2px solid rgb(var(--info));
+  outline-offset: 2px;
+}
+html:not(.dark) .content-copy-button {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+.markdown-code-block {
+  color: rgb(var(--markdown-code-fg));
+}
+.markdown-code-language {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.75rem;
+  max-width: calc(100% - 8rem);
+  overflow: hidden;
+  color: rgb(var(--fg-muted));
+  font-family: var(--ui);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.035em;
+  line-height: 1.25rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.markdown-code-block > .markdown-code-block-content {
+  display: block;
+  min-width: max-content;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+}
+html .markdown-code-block > .markdown-code-block-content.hljs {
+  color: inherit;
+  background: transparent;
+}
+.markdown-inline-code {
+  color: rgb(var(--markdown-inline-code-fg));
+  background: var(--markdown-inline-code-bg);
+  border: 1px solid var(--markdown-inline-code-border);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.markdown-blockquote {
+  color: rgb(var(--markdown-quote-fg));
+  background: var(--markdown-quote-bg);
+  border-color: var(--markdown-quote-border);
+}
+html.q-minimal .content-material,
+html.q-minimal .content-code,
+html.q-minimal .content-table {
+  background: rgb(var(--surface-2));
+  box-shadow: none;
+}
+html.q-minimal .content-table-head,
+html.q-minimal .content-copy-button {
+  background: rgb(var(--surface-3));
+  box-shadow: none;
+}
+/* macOS: traffic lights 占左上 ~78px (hiddenInset)；给 titlebar leading controls 让位 */
+.platform-darwin .titlebar-brand {
+  padding-left: 70px;
+}
+/* Windows/Linux share custom close/min/max controls. */
+.platform-win32 .app-titlebar,
+.platform-linux .app-titlebar {
+  padding-right: 0;
+}
+.window-controls {
+  display: flex;
+  align-self: stretch;
+  flex-shrink: 0;
+  margin-left: 8px;
+}
+.window-control-button {
+  -webkit-app-region: no-drag;
+  display: inline-flex;
+  width: 46px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  color: rgb(var(--fg-secondary));
+  transition:
+    background-color 120ms var(--ease),
+    color 120ms var(--ease);
+}
+.window-control-button:hover {
+  color: rgb(var(--fg-primary));
+  background: rgb(var(--hover-bg));
+}
+.window-control-button:active {
+  background: rgb(var(--surface-3));
+}
+.window-control-button--close:hover {
+  color: #fff;
+  background: #e81123;
+}
+.window-control-button--close:active {
+  color: #fff;
+  background: #c42b1c;
+}
+
+/* ============================================================
+   F054 视觉刷新 — 复用工具类
+   ============================================================ */
+
+/* hero CTA：唯一享受 gradient + 辉光 + 顶部高光的强调按钮 (发送键等)。
+   只给主操作用——强调色省着花才高级。深/浅两套靠 --accent* token 自动适配。 */
+.btn-accent {
+  color: rgb(var(--accent-fg));
+  background: linear-gradient(180deg, rgb(var(--accent) / 0.92), rgb(var(--accent)));
+  box-shadow:
+    var(--tw-shadow, 0 2px 8px var(--accent-glow)),
+    inset 0 1px 0 rgb(255 255 255 / 0.28);
+  transition:
+    transform 0.15s var(--ease),
+    box-shadow 0.15s var(--ease),
+    filter 0.15s var(--ease);
+}
+.btn-accent:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+  box-shadow:
+    0 4px 13px var(--accent-glow),
+    inset 0 1px 0 rgb(255 255 255 / 0.36);
+}
+.btn-accent:active {
+  transform: translateY(0);
+  filter: brightness(0.98);
+}
+
+/* 主题切换平滑过渡：只对颜色相关属性，避免布局抖动。
+   挂在 body 上用后代选择器覆盖常见容器；新组件自然继承。 */
+.theme-anim,
+.theme-anim * {
+  transition:
+    background-color 0.25s var(--ease),
+    border-color 0.25s var(--ease),
+    color 0.2s var(--ease);
+}
+
+/* tabular 数字：计数 / budget / 时间戳对齐用 */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================
+   F060 玻璃拟态 + 景深 + aurora —— 视觉质量三档
+   档位由 <html class="q-minimal|q-balanced|q-full"> 控制（visualQuality.ts 写入），
+   每档只改下面这组 CSS 变量；.glass / .lift 工具类零改动随档切换。
+
+   🔴 性能护栏：backdrop-filter 只用于「静止 chrome」(标题栏 / 侧栏 / 输入框 / 模态)。
+      对话滚动区 (.stream / 消息列表) 绝不挂 .glass —— 否则滚动触发整层 re-composite 掉帧。
+   ============================================================ */
+:root {
+  --glass-blur: 16px;
+  --glass-alpha: 0.66; /* 玻璃面板背景不透明度（配合 aurora 透出） */
+  --glass-sat: 1.35;
+  --depth: 1; /* 景深乘子：驱动高光与投影强度 */
+  --aurora-opacity: 0.5; /* GlassAurora 背景层整体不透明度 */
+}
+/* 极简：玻璃实色化、关景深、关 aurora */
+html.q-minimal {
+  --glass-blur: 0px;
+  --glass-alpha: 1;
+  --glass-sat: 1;
+  --depth: 0.4;
+  --aurora-opacity: 0;
+}
+html.q-balanced {
+  --glass-blur: 18px;
+  --glass-alpha: 0.57;
+  --glass-sat: 1.42;
+  --depth: 1;
+  --aurora-opacity: 0.64; /* 静止三团极光，略提存在感（静止不增成本）。 */
+}
+html.q-full {
+  --glass-blur: 24px;
+  --glass-alpha: 0.48;
+  --glass-sat: 1.58;
+  --depth: 1.22;
+  --aurora-opacity: 0.72;
+}
+/* 浅色玻璃略提不透明度，避免白底 aurora 透出过曝 */
+html:not(.dark).q-balanced {
+  --glass-alpha: 0.75;
+}
+html:not(.dark).q-full {
+  --glass-alpha: 0.67;
+}
+
+/* 内容透明的全覆盖 popout（目前只有 workflow）盖在对话流「上面」，内容是纯文字行直接铺在
+   半透明玻璃上、没有自带的不透明内容层——于是下层对话文字会印上来、跟面板内容打架
+   （用户反馈：全特效档 workflow 覆盖层透明度过高，下层字影响看最上层内容）。
+   diff / artifact 虽也全覆盖，但内容区自带不透明表面（Monaco / 渲染产出），不需要此类、故不加。
+   这里单独把玻璃不透明度拉高（模糊/描边/高光保持不变），当作实心 chrome 读。
+   在元素自身设 --glass-alpha → 覆盖从 html 档位继承来的值；极简档 .glass 走实色，天然不受影响。 */
+.glass-cover {
+  --glass-alpha: 0.92;
+}
+html:not(.dark) .glass-cover {
+  --glass-alpha: 0.95;
+}
+
+/* ============================================================
+   Liquid Glass 面板（Apple Liquid Glass / visionOS 语言）
+   立体感来自光·影·材质，不靠运动：
+     · ::before  光向渐变描边（左上亮→右下暗）= 玻璃立体边
+     · ::after   光标 specular 高光（--mx/--my 由 useSpotlight 写；pointer-events:none 不挡点击）
+   unlayered 规则胜过 Tailwind @layer 的 bg-surface，组件保留 bg-surface 也被接管。
+   ============================================================ */
+.glass {
+  position: relative;
+  background:
+    linear-gradient(150deg, rgb(255 255 255 / calc(0.06 * var(--depth))), rgb(255 255 255 / 0) 38%),
+    rgb(var(--surface-2) / var(--glass-alpha));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+}
+html:not(.dark) .glass {
+  background:
+    linear-gradient(150deg, rgb(255 255 255 / calc(0.55 * var(--depth))), rgb(255 255 255 / 0) 38%),
+    rgb(var(--surface-2) / var(--glass-alpha));
+}
+/* 光向渐变描边：左上受光亮、右下背光暗，mask 只显 1px 边 → 玻璃立体边缘（visionOS 招式）。
+   z-index:1（正值）→ 画在内容之上；但只占 1px 边环，面板有 padding 不压内容。 */
+.glass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(
+    145deg,
+    rgb(255 255 255 / calc(0.5 * var(--depth))),
+    rgb(255 255 255 / calc(0.08 * var(--depth))) 30%,
+    rgb(255 255 255 / 0) 58%,
+    rgb(0 0 0 / calc(0.22 * var(--depth)))
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+html:not(.dark) .glass::before {
+  background: linear-gradient(
+    145deg,
+    rgb(255 255 255 / calc(0.95 * var(--depth))),
+    rgb(255 255 255 / 0) 55%,
+    rgb(17 17 20 / calc(0.06 * var(--depth)))
+  );
+}
+/* 光标 specular 高光：柔光跟随 --mx/--my，仅 .lit（光标靠近）显示。不挡点击、不移动布局。
+   z-index:-1（负值）→ 画在玻璃表面之上、内容之下：只点亮玻璃面，不糊住文字。
+   于是内容(文档流)天然居中于 ::after(-1) 与 ::before(1) 之间，无需给每个子元素加 z-index。 */
+.glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  background: radial-gradient(
+    300px circle at var(--mx, -999px) var(--my, -999px),
+    rgb(255 255 255 / 0.1),
+    rgb(255 255 255 / 0.035) 36%,
+    transparent 62%
+  );
+  opacity: 0;
+  transition: opacity 0.4s var(--ease);
+}
+.glass.lit::after {
+  opacity: 1;
+}
+/* 浅色玻璃：白光打在近白的玻璃面上没有对比 = 隐形（之前提白到 0.6 仍看不见）。
+   改用柔和浅蓝（与 aurora 冷色光斑 120 150 255 同色，呼应背景、更优雅）做光晕：
+   蓝在白面板上对比清晰 → 鼠标动态光晕显形。仍是同一层 ::after 渐变（z-index:-1，
+   在文字下方、pointer-events:none），低透明度不压文字；只换颜色不加图层/动画/backdrop → 零额外开销。 */
+html:not(.dark) .glass::after {
+  background: radial-gradient(
+    320px circle at var(--mx, -999px) var(--my, -999px),
+    rgb(120 150 255 / 0.18),
+    rgb(120 150 255 / 0.07) 38%,
+    transparent 64%
+  );
+}
+
+/* ============================================================
+   微交互 —— 让「每一个交互都很酷」，纯 transform（GPU，不触发 layout，无 JS）。仅非极简档。
+
+   两层机制：
+   1) 作用域 .ix-zone（主力·高效易维护）：容器标 .ix-zone → 区内所有 button/[role=button]
+      自动获得 hover 浮起 + active 按下；区内现有+将来新增按钮全自动，无需逐个加 class。
+      精准护栏：.no-ix 豁免单个元素 / .ix-pop 走图标放大 / .btn-accent 等自带动画排除 /
+      .monaco-editor·.xterm 嵌入组件硬豁免（绝不误伤编辑器·终端）。
+   2) 显式 .ix / .ix-pop（覆盖·特例）：给不在 zone 内、或要特殊形态（图标放大）的元素单独标。
+   ============================================================ */
+/* All app buttons share the Token-usage button's soft sweep language.
+   This layer only paints above each button's own background, so semantic fills,
+   existing shadows and component-specific hover colors remain intact.
+   - semantic classes automatically tint the sweep;
+   - wide menu/list rows use a quieter edge;
+   - native window controls, editor controls and explicit opt-outs stay untouched. */
+:where(body) button {
+  --button-interaction-rgb: var(--info);
+  --button-sheen-opacity: 0.58;
+  --button-edge-opacity: 0.15;
+  --button-focus-opacity: 0.72;
+}
+
+:where(body)
+  button:is([class*='text-accent'], [class*='bg-accent'], [class*='border-accent'], .btn-accent) {
+  --button-interaction-rgb: var(--accent);
+  --button-sheen-opacity: 0.72;
+  --button-edge-opacity: 0.2;
+}
+
+:where(body) button:is([class*='text-ok'], [class*='bg-ok'], [class*='border-ok']) {
+  --button-interaction-rgb: var(--ok);
+  --button-sheen-opacity: 0.66;
+  --button-edge-opacity: 0.18;
+}
+
+:where(body) button:is([class*='text-warn'], [class*='bg-warn'], [class*='border-warn']) {
+  --button-interaction-rgb: var(--warn);
+  --button-sheen-opacity: 0.68;
+  --button-edge-opacity: 0.18;
+}
+
+:where(body)
+  button:is([class*='text-thinking'], [class*='bg-thinking'], [class*='border-thinking']) {
+  --button-interaction-rgb: var(--thinking);
+  --button-sheen-opacity: 0.66;
+  --button-edge-opacity: 0.18;
+}
+
+:where(body) button:is([class*='text-danger'], [class*='bg-danger'], [class*='border-danger']) {
+  --button-interaction-rgb: var(--danger);
+  --button-sheen-opacity: 0.7;
+  --button-edge-opacity: 0.2;
+}
+
+:where(body) button:is([role='menuitem'], [class~='w-full']) {
+  --button-sheen-opacity: 0.42;
+  --button-edge-opacity: 0.07;
+}
+
+:where(body)
+  button:not(.no-ix):not(.no-button-sheen):not(.window-control-button):not(
+    .session-token-indicator
+  ):not([class~='absolute']):not([class~='fixed']):not([class~='sticky']):not(:disabled) {
+  position: relative;
+}
+
+:where(body)
+  button:not(.no-ix):not(.no-button-sheen):not(.window-control-button):not(
+    .session-token-indicator
+  ):not(:disabled)::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: '';
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 27%,
+    rgb(var(--button-interaction-rgb) / 0.08) 40%,
+    rgb(255 255 255 / 0.24) 49%,
+    rgb(var(--button-interaction-rgb) / 0.2) 55%,
+    transparent 69%
+  );
+  background-position: 125% 50%;
+  background-size: 240% 100%;
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--button-interaction-rgb) / var(--button-edge-opacity)),
+    inset 0 1px 0 rgb(255 255 255 / 0.11);
+}
+
+html:not(.q-minimal)
+  :where(body)
+  button:not(.no-ix):not(.no-button-sheen):not(.window-control-button):not(
+    .session-token-indicator
+  ):not(:disabled)::before {
+  transition:
+    background-position 560ms var(--ease-expo),
+    opacity var(--motion-fast) var(--ease-expo);
+}
+
+:where(body)
+  button:not(.no-ix):not(.no-button-sheen):not(.window-control-button):not(
+    .session-token-indicator
+  ):not(:disabled):hover::before {
+  opacity: var(--button-sheen-opacity);
+  background-position: -125% 50%;
+}
+
+:where(body)
+  button:not(.no-ix):not(.no-button-sheen):not(.window-control-button):not(
+    .session-token-indicator
+  ):not(:disabled):active::before {
+  opacity: 0.86;
+  background-position: 50% 50%;
+  transition-duration: 80ms;
+}
+
+:where(body)
+  button:not(.no-ix):not(.no-button-sheen):not(.window-control-button):not(
+    :disabled
+  ):focus-visible {
+  outline: 2px solid rgb(var(--button-interaction-rgb) / var(--button-focus-opacity));
+  outline-offset: 2px;
+}
+
+:where(body)
+  button:not(.no-ix):not(.no-button-sheen):not(.window-control-button):not(
+    .session-token-indicator
+  ):not(:disabled):focus-visible::before {
+  opacity: 0.4;
+  background-position: 50% 50%;
+}
+
+:where(body)
+  button[aria-pressed='true']:not(.no-ix):not(.no-button-sheen):not(.window-control-button):not(
+    .session-token-indicator
+  ):not(:disabled)::before {
+  opacity: 0.18;
+  background-position: 50% 50%;
+}
+
+.monaco-editor button::before,
+.xterm button::before {
+  display: none;
+}
+
+.monaco-editor button:focus-visible,
+.xterm button:focus-visible {
+  outline: revert;
+  outline-offset: revert;
+}
+
+.ix {
+  transition:
+    transform 0.16s var(--ease),
+    box-shadow 0.16s var(--ease),
+    background-color 0.15s var(--ease),
+    color 0.15s var(--ease);
+}
+html:not(.q-minimal) .ix:hover {
+  transform: translateY(-1px);
+}
+html:not(.q-minimal) .ix:active {
+  transform: translateY(0) scale(0.975);
+}
+/* 图标/小圆按钮：hover 微放大 + 浮起，active 回弹按下 */
+.ix-pop {
+  transition:
+    transform 0.16s var(--ease),
+    background-color 0.15s var(--ease),
+    color 0.15s var(--ease);
+}
+html:not(.q-minimal) .ix-pop:hover {
+  transform: translateY(-1px) scale(1.07);
+}
+html:not(.q-minimal) .ix-pop:active {
+  transform: scale(0.9);
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(body)
+    button:not(.no-ix):not(.no-button-sheen):not(.window-control-button):not(
+      .session-token-indicator
+    ):not(:disabled)::before {
+    transition: none;
+    background-position: 50% 50%;
+  }
+  .ix:hover,
+  .ix:active,
+  .ix-pop:hover,
+  .ix-pop:active {
+    transform: none;
+  }
+}
+
+/* —— 作用域 .ix-zone：区内按钮自动微交互（排除 .no-ix / .ix-pop / .btn-accent / disabled）—— */
+html:not(.q-minimal)
+  .ix-zone
+  :is(button, [role='button']):not(.no-ix):not(.ix-pop):not(.btn-accent):not(:disabled) {
+  transition:
+    transform 0.16s var(--ease),
+    box-shadow 0.16s var(--ease),
+    background-color 0.15s var(--ease),
+    color 0.15s var(--ease);
+}
+html:not(.q-minimal)
+  .ix-zone
+  :is(button, [role='button']):not(.no-ix):not(.ix-pop):not(.btn-accent):not(:disabled):hover {
+  transform: translateY(-1px);
+}
+html:not(.q-minimal)
+  .ix-zone
+  :is(button, [role='button']):not(.no-ix):not(.ix-pop):not(.btn-accent):not(:disabled):active {
+  transform: translateY(0) scale(0.975);
+}
+/* 嵌入组件硬豁免：无论是否落在 .ix-zone 内，编辑器/终端里的按钮一律不受影响。
+   放在 zone 规则之后、同等特异性下源序靠后 → 覆盖生效。 */
+.monaco-editor :is(button, [role='button']):hover,
+.monaco-editor :is(button, [role='button']):active,
+.xterm :is(button, [role='button']):hover,
+.xterm :is(button, [role='button']):active {
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ix-zone :is(button, [role='button']):hover,
+  .ix-zone :is(button, [role='button']):active {
+    transform: none;
+  }
+}
+
+.glass-base {
+  background: rgb(var(--surface) / var(--glass-alpha));
+}
+/* 极简档：去 backdrop-filter + 去描边/高光（最省、最平） */
+html.q-minimal .glass {
+  background: rgb(var(--surface-2));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html.q-minimal .glass::before,
+html.q-minimal .glass::after {
+  display: none;
+}
+
+/* 分层柔影：贴近硬影 + 远处大柔影 = 漂浮地接地（visionOS 阴影接地）。强度跟随景深。 */
+.lift {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / calc(0.1 * var(--depth))),
+    0 1px 2px rgb(0 0 0 / calc(0.28 * var(--depth))),
+    0 8px 20px rgb(0 0 0 / calc(0.26 * var(--depth))),
+    0 22px 56px rgb(0 0 0 / calc(0.32 * var(--depth)));
+}
+html:not(.dark) .lift {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / calc(0.9 * var(--depth))),
+    0 1px 2px rgb(17 17 20 / calc(0.05 * var(--depth))),
+    0 8px 20px rgb(17 17 20 / calc(0.06 * var(--depth))),
+    0 22px 50px rgb(17 17 20 / calc(0.08 * var(--depth)));
+}
+html.q-minimal .lift {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+}
+
+/* hover 抬升：只动影 + 极轻位移，不旋转 → 可预测、零误点。 */
+.lift-hover {
+  transition:
+    transform 0.25s var(--ease),
+    box-shadow 0.25s var(--ease);
+}
+html:not(.q-minimal) .lift-hover:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    0 2px 6px rgb(0 0 0 / 0.4),
+    0 14px 30px rgb(0 0 0 / 0.4),
+    0 34px 76px rgb(0 0 0 / 0.5);
+}
+
+/* F147: continuous canvases stay solid in every quality tier (workspace.css).
+   Activity guards still pause the full-quality ambient layer below. */
+
+/* ===== GlassAurora 极淡柔光背景（克制 · 3 团柔光，遵循 visionOS「别堆叠花哨元素」）===== */
+.aurora-layer {
+  position: absolute;
+  inset: 0;
+  z-index: -1; /* 在 Shell 根(isolate)的本层叠上下文里，铺在 bg-surface 之上、所有内容之下 */
+  overflow: hidden;
+  pointer-events: none;
+  opacity: var(--aurora-opacity);
+  transition: opacity 0.4s var(--ease);
+  contain: paint;
+}
+.aurora-blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(64px);
+  mix-blend-mode: screen;
+}
+html:not(.dark) .aurora-blob {
+  mix-blend-mode: multiply;
+  filter: blur(72px);
+}
+.aurora-b1 {
+  width: 46vw;
+  height: 46vw;
+  left: 0%;
+  top: -10%;
+  background: radial-gradient(
+    circle,
+    rgba(245, 181, 68, 0.55) 0%,
+    rgba(245, 181, 68, 0.36) 34%,
+    rgba(245, 181, 68, 0.12) 60%,
+    transparent 80%
+  );
+}
+.aurora-b2 {
+  width: 44vw;
+  height: 44vw;
+  right: -2%;
+  bottom: -12%;
+  background: radial-gradient(
+    circle,
+    rgba(120, 150, 255, 0.6) 0%,
+    rgba(120, 150, 255, 0.39) 34%,
+    rgba(120, 150, 255, 0.13) 60%,
+    transparent 80%
+  );
+}
+/* 第三团柔紫：中部偏下，给静止极光更有层次。静止 → 零额外开销（均衡/全特效都显）。 */
+.aurora-b3 {
+  width: 38vw;
+  height: 38vw;
+  left: 30%;
+  bottom: -18%;
+  background: radial-gradient(
+    circle,
+    rgba(178, 132, 232, 0.4) 0%,
+    rgba(178, 132, 232, 0.25) 34%,
+    rgba(178, 132, 232, 0.08) 60%,
+    transparent 80%
+  );
+}
+/* 🔴 性能核心：极光「漂移动画」只在「全特效」档开。
+   transform 动画会让其上方所有 backdrop-filter 玻璃面板每帧重新采样 + 重新模糊
+   （核显最贵的合成操作）。均衡档因此让极光保持静止 → 玻璃模糊结果可被缓存复用，
+   鼠标移动不再触发整屏 backdrop 重算，空闲与移动开销同时塌缩。 */
+html.q-full .aurora-blob {
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+html.q-full .aurora-b1 {
+  animation: aurora-drift1 40s var(--ease) infinite;
+}
+html.q-full .aurora-b2 {
+  animation: aurora-drift2 48s var(--ease) infinite;
+}
+html.q-full .aurora-b3 {
+  animation: aurora-drift1 60s var(--ease) infinite reverse;
+}
+/* 窗口失焦 / 隐藏 → 暂停漂移，绝不在后台抢占共享 GPU（根治「别的程序输入法变卡」）。 */
+.aurora-layer.is-paused .aurora-blob {
+  animation-play-state: paused;
+  will-change: auto;
+}
+
+/* A row's border box must be its whole layout height, so child margins may not collapse
+   through it into the gap. */
+[data-transcript-window] > [data-window-row] {
+  display: flow-root;
+}
+
+/* Rows the window has not mounted yet read as placeholder lines, not blank space, in a frame the
+   compositor scrolls before the window catches up. */
+[data-window-spacer] {
+  --placeholder-line: rgb(var(--surface-3) / 0.6);
+  background-image:
+    repeating-linear-gradient(to bottom, var(--placeholder-line) 0 12px, transparent 12px 80px),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 20px,
+      var(--placeholder-line) 20px 32px,
+      transparent 32px 80px
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 40px,
+      var(--placeholder-line) 40px 52px,
+      transparent 52px 80px
+    );
+  background-repeat: no-repeat;
+  background-size:
+    75% 100%,
+    66% 100%,
+    50% 100%;
+}
+
+/* The full-height timeline otherwise wins native scroll-anchor selection: its top never moves
+   when offscreen rows reflow, so the browser cannot preserve the text being read. */
+.conversation-timeline-decoration {
+  overflow-anchor: none;
+}
+
+/* Rail nodes sit on the line 20px left of the row (TimelineRail.tsx). They are opaque and ringed
+   with the canvas so the line stops at each node instead of showing through it. */
+.rail-node {
+  position: absolute;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 3px rgb(var(--surface));
+}
+.rail-node--user,
+.rail-node--kodax,
+.rail-node--queued {
+  left: -32px;
+  width: 24px;
+  height: 24px;
+}
+.rail-node--user {
+  background:
+    linear-gradient(rgb(var(--info) / 0.14), rgb(var(--info) / 0.14)), rgb(var(--surface));
+  color: rgb(var(--info));
+  box-shadow:
+    0 0 0 3px rgb(var(--surface)),
+    0 0 0 4px rgb(var(--info) / 0.25);
+}
+.rail-node--kodax {
+  background:
+    linear-gradient(rgb(var(--accent) / 0.18), rgb(var(--accent) / 0.18)), rgb(var(--surface));
+  color: rgb(var(--accent-ink));
+  box-shadow:
+    0 0 0 3px rgb(var(--surface)),
+    0 0 0 4px rgb(var(--accent) / 0.35);
+}
+.rail-node--queued {
+  background:
+    linear-gradient(rgb(var(--warn) / 0.14), rgb(var(--warn) / 0.14)), rgb(var(--surface));
+  color: rgb(var(--warn));
+  box-shadow:
+    0 0 0 3px rgb(var(--surface)),
+    0 0 0 4px rgb(var(--warn) / 0.3);
+}
+.rail-node--glyph,
+.rail-node--live {
+  left: -29px;
+  width: 18px;
+  height: 18px;
+  background: rgb(var(--surface));
+  color: rgb(var(--fg-muted));
+}
+.rail-node--glyph.text-thinking {
+  color: rgb(var(--thinking));
+}
+.rail-node--live .tool-pulse-spin {
+  width: 13px;
+  height: 13px;
+}
+.rail-node--error,
+.rail-node--artifact {
+  left: -30px;
+  width: 20px;
+  height: 20px;
+  color: #fff;
+}
+.rail-node--error {
+  background: rgb(var(--danger));
+}
+.rail-node--artifact {
+  background: rgb(var(--accent));
+  color: rgb(36 30 20);
+}
+.rail-node--artifact .tool-pulse-spin {
+  border-color: rgb(36 30 20 / 0.25);
+  border-top-color: rgb(36 30 20);
+}
+/* Masks the rail below the spinner's Run mark, so the line ends at the live work. */
+.activity-rail-end {
+  position: absolute;
+  left: -22px;
+  top: 20px;
+  bottom: 0;
+  width: 4px;
+  background: rgb(var(--surface));
+}
+/* Centred boundary markers cross the rail rather than stopping beside it. */
+[data-window-row] .timeline-marker {
+  margin-left: -2.5rem;
+}
+@media (min-width: 640px) {
+  [data-window-row] .timeline-marker {
+    margin-left: -3rem;
+  }
+}
+
+/* History restoration mounts a large tree in one commit. Keep bulk history visually stable and
+   temporarily avoid full-surface recomposition; the class is released after the committed paint. */
+html.visual-history-restore-active .reveal,
+html.visual-history-restore-active .reveal-marker {
+  animation: none !important;
+}
+
+html.visual-streaming-active .aurora-blob,
+html.visual-history-restore-active .aurora-blob {
+  animation-play-state: paused !important;
+}
+@keyframes aurora-drift1 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(4vw, 3vh, 0) scale(1.08);
+  }
+}
+@keyframes aurora-drift2 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-3vw, -2vh, 0) scale(1.06);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aurora-blob {
+    animation: none;
+  }
+}
+
+/* ============================================================
+   F068 对话流全量交互动画系统（Conversation Motion System）
+
+   CSS-first 运动语言：expoOut 主 easing（物理重量感）+ overshoot 弹性（toggle/pop）+
+   30ms→24ms stagger。所有 keyframe 只动 transform/opacity/box-shadow（GPU 合成，不触 layout）。
+
+   门控（沿用 F060 视觉质量三档 + 无障碍护栏）：
+     · html:not(.q-minimal) 前缀 → 极简档瞬切（零退化）
+     · @media (prefers-reduced-motion: reduce) → 全禁用
+   token（--motion-* / --ease-*）镜像 lib/motion.ts 常量，改一处全局调参。
+   ============================================================ */
+
+/* —— 消息入场：fade-up，expoOut。mount 即播一次，forwards 锁定终态。
+      对话流消息逐条出现时从下方 8px 淡入上滑，给「内容有重量」的物理感。 —— */
+@keyframes ks-msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+/* —— 时间线 marker pop：scale overshoot（弹性入场）。
+      呼应 huashu §4.6 Anticipation→Action→Follow-through：0.4→1.15→1 先蓄后弹再收。 —— */
+@keyframes ks-marker-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+/* —— 工具完成高光：一次性 flash。
+      tool_result 到达时在卡片上扩散一圈 ok 色光环。CSS keyframe 作 WAAPI 降级。 —— */
+@keyframes ks-done-flash {
+  0% {
+    box-shadow: 0 0 0 0 rgb(var(--ok) / 0.5);
+  }
+  100% {
+    box-shadow: 0 0 0 8px rgb(var(--ok) / 0);
+  }
+}
+/* —— 复制成功脉冲：scale 弹一下（overshoot），给「复制成功」即时视觉反馈。 —— */
+@keyframes ks-copy-pulse {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+/* —— 系统通知入场：从顶部滑入 + 淡入（iteration_end / error 通知出现时）。 —— */
+@keyframes ks-notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ks-activity-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+/* —— 工具类：全部 html:not(.q-minimal) 前缀（极简档瞬切）+ reduced-motion 兜底 —— */
+
+/* 消息入场：Reveal 组件挂此 class，inline animation-delay 注入 stagger。 */
+html:not(.q-minimal) .reveal {
+  animation: ks-msg-in var(--motion-normal) var(--ease-expo) both;
+}
+/* 时间线 marker + jump-to-bottom 按钮：overshoot scale pop。 */
+html:not(.q-minimal) .reveal-marker {
+  animation: ks-marker-pop var(--motion-normal) var(--ease-overshoot) both;
+}
+/* 复制成功脉冲：MessageFooter copy 按钮成功时挂此 class。 */
+html:not(.q-minimal) .copy-pulse {
+  animation: ks-copy-pulse var(--motion-fast) var(--ease-overshoot);
+}
+/* 系统通知入场：SystemNotice 挂此 class。 */
+html:not(.q-minimal) .notice-in {
+  animation: ks-notice-in var(--motion-normal) var(--ease-expo) both;
+}
+/* 时间线 marker：两侧细线从 pill 向外画出，压缩量规从 0 填充到剩余比例。 */
+@keyframes ks-marker-line {
+  from {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+}
+@keyframes ks-marker-meter {
+  from {
+    transform: scaleX(0);
+  }
+}
+html:not(.q-minimal) .timeline-marker-line {
+  animation: ks-marker-line var(--motion-slow) var(--ease-expo) both;
+}
+.timeline-marker-line--start {
+  transform-origin: right center;
+}
+.timeline-marker-line--end {
+  transform-origin: left center;
+}
+html:not(.q-minimal) .timeline-marker-meter {
+  transform-origin: left center;
+  animation: ks-marker-meter var(--motion-slow) var(--ease-expo) 120ms both;
+}
+/* 进行中文字扫光：只用于"正在发生"的标签（思考、工具运行、压缩中），结束即静止。
+   极简档与减弱动效下整条规则不生效，文字保持原色而不是一张静止渐变。 */
+@keyframes ks-text-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.q-minimal) .text-sweep {
+    --sweep-base: rgb(var(--fg-muted));
+    --sweep-hi: rgb(var(--fg-primary));
+    background-image: linear-gradient(
+      90deg,
+      var(--sweep-base) 0%,
+      var(--sweep-base) 38%,
+      var(--sweep-hi) 50%,
+      var(--sweep-base) 62%,
+      var(--sweep-base) 100%
+    );
+    background-size: 250% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    animation: ks-text-sweep 2.2s ease-in-out infinite;
+  }
+  html:not(.q-minimal) .text-sweep--run {
+    --sweep-base: rgb(var(--run) / 0.6);
+    --sweep-hi: rgb(var(--run));
+  }
+  html:not(.q-minimal) .text-sweep--thinking {
+    --sweep-base: rgb(var(--thinking) / 0.55);
+    --sweep-hi: rgb(var(--thinking));
+  }
+  .tool-pulse-paused .text-sweep {
+    animation-play-state: paused;
+  }
+}
+/* Conversation tail activity indicator: CSS-driven comet ring, no React frame timer. */
+.activity-spinner-comet {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 25deg,
+    rgb(var(--warn) / 0) 0deg,
+    rgb(var(--warn) / 0.18) 145deg,
+    rgb(var(--warn) / 0.92) 310deg,
+    rgb(var(--warn) / 0) 360deg
+  );
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 2px),
+    #000 calc(100% - 1.7px)
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.7px));
+  filter: drop-shadow(0 0 4px rgb(var(--warn) / 0.22));
+  animation: ks-activity-spin 920ms linear infinite;
+}
+.sidebar-status-spinner {
+  display: inline-block;
+  width: 0.72rem;
+  height: 0.72rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 20deg,
+    rgb(var(--run) / 0) 0deg,
+    rgb(var(--run) / 0.22) 135deg,
+    rgb(var(--run) / 0.95) 315deg,
+    rgb(var(--run) / 0) 360deg
+  );
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 2px),
+    #000 calc(100% - 1.7px)
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.7px));
+  filter: drop-shadow(0 0 4px rgb(var(--run) / 0.18));
+  animation: ks-activity-spin 920ms linear infinite;
+}
+.sidebar-status-spinner--mini {
+  width: 0.58rem;
+  height: 0.58rem;
+}
+
+@keyframes sidebar-awaiting-breathe {
+  0%,
+  100% {
+    transform: scale(0.92);
+    opacity: 0.78;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes sidebar-awaiting-ring {
+  0% {
+    transform: scale(0.65);
+    opacity: 0.72;
+  }
+  78%,
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+.sidebar-status-awaiting {
+  position: relative;
+  display: inline-grid;
+  width: 0.8rem;
+  height: 0.8rem;
+  flex-shrink: 0;
+  place-items: center;
+  color: rgb(var(--warn));
+  animation: sidebar-awaiting-breathe 1.25s ease-in-out infinite;
+}
+.sidebar-status-awaiting::before {
+  position: absolute;
+  inset: 0.08rem;
+  border: 1px solid rgb(var(--warn) / 0.7);
+  border-radius: 9999px;
+  content: '';
+  animation: sidebar-awaiting-ring 1.25s ease-out infinite;
+}
+.sidebar-status-awaiting > svg {
+  width: 100%;
+  height: 100%;
+}
+.sidebar-status-awaiting--mini {
+  width: 0.66rem;
+  height: 0.66rem;
+}
+html.q-minimal .sidebar-status-awaiting,
+html.q-minimal .sidebar-status-awaiting::before {
+  animation: none;
+}
+
+/* Session-list hydration: restrained motion that preserves the real row geometry. */
+@keyframes sidebar-session-shimmer {
+  from {
+    background-position: 180% 0;
+  }
+  to {
+    background-position: -80% 0;
+  }
+}
+
+.sidebar-session-skeleton {
+  display: inline-block;
+  flex-shrink: 0;
+  background: linear-gradient(
+    100deg,
+    rgb(var(--surface-3)) 22%,
+    rgb(var(--border-strong) / 0.64) 42%,
+    rgb(var(--surface-3)) 62%
+  );
+  background-size: 240% 100%;
+  animation: sidebar-session-shimmer 1.35s ease-in-out infinite;
+}
+
+.sidebar-session-skeleton--dot {
+  width: 0.38rem;
+  height: 0.38rem;
+  border-radius: 9999px;
+}
+
+.sidebar-session-load-spinner {
+  display: inline-block;
+  width: 0.58rem;
+  height: 0.58rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 20deg,
+    rgb(var(--fg-muted) / 0) 0deg,
+    rgb(var(--fg-muted) / 0.3) 145deg,
+    rgb(var(--fg-secondary) / 0.88) 315deg,
+    rgb(var(--fg-muted) / 0) 360deg
+  );
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 1.7px),
+    #000 calc(100% - 1.45px)
+  );
+  mask: radial-gradient(farthest-side, transparent calc(100% - 1.7px), #000 calc(100% - 1.45px));
+  animation: ks-activity-spin 920ms linear infinite;
+}
+
+html.q-minimal .sidebar-session-skeleton {
+  animation: none;
+}
+/* 工具卡 running→done 状态 crossfade：border-color + background-color 平滑过渡。 */
+.kodax-dog-mascot {
+  display: block;
+  flex-shrink: 0;
+  aspect-ratio: 5 / 4;
+  overflow: visible;
+  user-select: none;
+}
+
+.kodax-dog-mascot__frame {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.kodax-dog-mascot__motion {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 100%;
+  transition: transform 180ms linear;
+}
+
+.kodax-dog-mascot__flip {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 100%;
+}
+
+.kodax-dog-mascot__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  pointer-events: none;
+}
+
+html.q-minimal .kodax-dog-mascot__motion {
+  transition: none;
+}
+
+.kodax-dog-sprite-mascot {
+  display: block;
+  flex-shrink: 0;
+  aspect-ratio: 1 / 1;
+  overflow: visible;
+  user-select: none;
+}
+
+.kodax-dog-sprite-mascot__frame {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.kodax-dog-sprite-mascot__motion {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 100%;
+  transition: transform 180ms linear;
+}
+
+.kodax-dog-sprite-mascot__flip {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 100%;
+}
+
+.kodax-dog-sprite-mascot__sprite {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
+html.dark .kodax-dog-sprite-mascot__sprite {
+  filter: invert(1) brightness(1.12) drop-shadow(0 1px 1px rgb(0 0 0 / 0.55));
+}
+
+html.q-minimal .kodax-dog-sprite-mascot__motion {
+  transition: none;
+}
+
+html:not(.q-minimal) .tool-card-anim {
+  transition:
+    border-color var(--motion-normal) var(--ease-expo),
+    background-color var(--motion-normal) var(--ease-expo);
+}
+/* 搜索匹配 ring：出现时从无到有淡入 ring。 */
+html:not(.q-minimal) .search-ring-anim {
+  transition: box-shadow var(--motion-fast) var(--ease-expo);
+}
+
+/* —— 运行中的工具组（ToolClusterLive）：转圈 + 流光 + 三行动作流 + 节拍条 ——
+   设计定稿：docs/design/live-work-motion/direction-approved.md。只动 transform/opacity；
+   流光仅 full 档；极简档静止；reduced-motion 见文件末尾兜底。 */
+[data-transcript-font='sm'] {
+  --transcript-font: 14px;
+}
+[data-transcript-font='base'] {
+  --transcript-font: 15px;
+}
+[data-transcript-font='lg'] {
+  --transcript-font: 17px;
+}
+.tool-pulse-chip.is-live {
+  border-color: rgb(var(--run) / 0.35);
+}
+html.q-full .tool-pulse-chip.is-live::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    rgb(var(--run) / 0.16) 48%,
+    rgb(var(--run) / 0.05) 56%,
+    transparent 70%
+  );
+  transform: translateX(-100%);
+  animation: ks-tool-pulse-sweep 2.4s var(--ease-expo) infinite;
+}
+@keyframes ks-tool-pulse-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  70%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+.tool-pulse-spin {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  border: 1.5px solid rgb(var(--run) / 0.25);
+  border-top-color: rgb(var(--run));
+  animation: ks-activity-spin 0.8s linear infinite;
+}
+.tool-pulse-spin.is-row {
+  width: 10px;
+  height: 10px;
+}
+html.q-minimal .tool-pulse-spin {
+  animation: none;
+  border-color: rgb(var(--run));
+}
+html:not(.q-minimal) .tool-pulse-count {
+  animation: ks-tool-pulse-count var(--motion-normal) var(--ease-expo) both;
+}
+@keyframes ks-tool-pulse-count {
+  from {
+    opacity: 0.35;
+    transform: translateY(45%);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.tool-pulse-stats {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 8px;
+  font: 11px var(--mono);
+  color: rgb(var(--fg-faint));
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* 分类计数：图标 + 次数 + 该类总耗时。读取用中性色（info 蓝与 run 天蓝在暗色下分不清）。 */
+.tool-pulse-tallies {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  margin-left: 2px;
+  padding-left: 7px;
+  border-left: 1px solid rgb(var(--border-default) / 0.8);
+  font-variant-numeric: tabular-nums;
+}
+.tool-pulse-tally {
+  --tally: var(--fg-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: rgb(var(--tally));
+}
+.tool-pulse-tally.fam-edit {
+  --tally: var(--accent);
+}
+.tool-pulse-tally.fam-run {
+  --tally: var(--run);
+}
+.tool-pulse-tally.fam-other {
+  --tally: var(--fg-faint);
+}
+.tool-pulse-tally.fam-fail {
+  --tally: var(--danger);
+}
+.tool-pulse-tally-icon {
+  width: 12px;
+  height: 12px;
+}
+.tool-pulse-tally-count {
+  display: inline-block;
+  font-weight: 500;
+}
+.tool-pulse-tally-time {
+  margin-left: 2px;
+  color: rgb(var(--fg-faint));
+  transition: color var(--motion-normal) var(--ease-expo);
+}
+.tool-pulse-tally.is-running .tool-pulse-tally-time {
+  color: rgb(var(--tally));
+}
+html:not(.q-minimal) .tool-pulse-tally.is-running .tool-pulse-tally-icon {
+  animation: ks-tool-pulse-breathe 1s ease-in-out infinite;
+}
+html:not(.q-minimal) .tool-pulse-chip.is-live .tool-pulse-tally-count {
+  animation: ks-tool-pulse-bump 300ms var(--ease-overshoot);
+}
+@keyframes ks-tool-pulse-breathe {
+  50% {
+    opacity: 0.4;
+  }
+}
+@keyframes ks-tool-pulse-bump {
+  40% {
+    transform: translateY(-2px) scale(1.12);
+  }
+}
+.tool-pulse-feed {
+  margin: 6px 0 0 12px;
+  padding-left: 12px;
+  border-left: 1px solid rgb(var(--border-default));
+  /* Fills the column it is given without widening it. */
+  contain: inline-size;
+}
+/* Live text scales with the transcript font, one step smaller (14/15/17 -> 12/13/15). */
+.tool-pulse-think,
+.live-thinking-text {
+  font-size: calc(var(--transcript-font, 14px) - 2px);
+}
+.tool-pulse-think {
+  display: flex;
+  align-items: center;
+  height: 0;
+  color: rgb(var(--thinking) / 0.85);
+  white-space: nowrap;
+  opacity: 0;
+  overflow: hidden;
+}
+.tool-pulse-think.is-on {
+  height: 1.8em;
+  opacity: 1;
+}
+.tool-pulse-think-text {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  overflow: hidden;
+}
+.tool-pulse-think-text > span {
+  flex-shrink: 0;
+}
+html:not(.q-minimal) .tool-pulse-think {
+  transition:
+    opacity var(--motion-normal) var(--ease-expo),
+    height var(--motion-normal) var(--ease-expo);
+}
+.tool-pulse-caret {
+  flex-shrink: 0;
+  width: 0.5em;
+  height: 1em;
+  margin-left: 2px;
+  background: rgb(var(--thinking) / 0.7);
+}
+html:not(.q-minimal) .tool-pulse-caret {
+  animation: ks-tool-pulse-blink 1s steps(1) infinite;
+}
+@keyframes ks-tool-pulse-blink {
+  50% {
+    opacity: 0;
+  }
+}
+.tool-pulse-rows-clip {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  /* Mono rows sit one step below the thinking line (14/15/17 -> 11/12/14), capped near 48ch. */
+  font: calc(var(--transcript-font, 14px) - 3px) var(--mono);
+  max-width: 48em;
+  height: calc(var(--rows, 3) * 1.9em);
+  overflow: hidden;
+}
+html:not(.q-minimal) .tool-pulse-rows-clip {
+  transition: height var(--motion-slow) var(--ease-expo);
+}
+.tool-pulse-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tool-pulse-row {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  height: 1.9em;
+  color: rgb(var(--fg-muted));
+  white-space: nowrap;
+}
+html:not(.q-minimal) .tool-pulse-row {
+  transition: opacity var(--motion-slow) var(--ease-expo);
+}
+.tool-pulse-row:nth-last-child(2) {
+  opacity: 0.72;
+}
+.tool-pulse-row:nth-last-child(3) {
+  opacity: 0.46;
+}
+.tool-pulse-row:nth-last-child(n + 4) {
+  opacity: 0;
+}
+.tool-pulse-row.is-running {
+  opacity: 1;
+}
+.tool-pulse-row-name {
+  flex-shrink: 0;
+  min-width: 3em;
+  color: rgb(var(--fg-secondary));
+}
+.tool-pulse-row.is-running .tool-pulse-row-name {
+  color: rgb(var(--fg-primary));
+}
+.tool-pulse-row-target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tool-pulse-row-duration {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: rgb(var(--fg-faint));
+  font-variant-numeric: tabular-nums;
+}
+.child-agent-rows {
+  width: 34rem;
+  max-width: 100%;
+  margin: 2px 0;
+  padding: 0;
+  list-style: none;
+}
+.child-agent-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+  font: 11.5px var(--mono);
+  color: rgb(var(--fg-muted));
+  white-space: nowrap;
+}
+.child-agent-row-name,
+.child-agent-row-tool,
+.child-agent-row-time {
+  flex-shrink: 0;
+}
+.child-agent-row-name {
+  color: rgb(var(--fg-secondary));
+}
+.child-agent-row-tool {
+  color: rgb(var(--fg-primary));
+}
+.child-agent-row-target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.child-agent-row-think {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: rgb(var(--thinking) / 0.85);
+}
+.child-agent-row-time {
+  margin-left: auto;
+  color: rgb(var(--fg-faint));
+  font-variant-numeric: tabular-nums;
+}
+.tool-pulse-row-icon {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+.tool-pulse-row-icon.is-done {
+  color: rgb(var(--ok));
+}
+.tool-pulse-row-icon.is-stopped {
+  color: rgb(var(--warn));
+}
+.tool-pulse-row-icon.is-failed {
+  color: rgb(var(--danger));
+}
+.tool-pulse-row-icon.is-awaiting {
+  color: rgb(var(--warn));
+}
+/* 运行在等待（批准、回答、子 Agent、压缩）时，尾部工作组保持展开但静止。 */
+.tool-pulse-paused .tool-pulse-spin,
+.tool-pulse-paused .tool-pulse-caret,
+.tool-pulse-paused .tool-pulse-tally.is-running .tool-pulse-tally-time,
+.tool-pulse-paused .tool-pulse-chip.is-live::after {
+  animation-play-state: paused;
+}
+html:not(.q-minimal) .tool-pulse-row-icon {
+  animation: ks-tool-pulse-pop var(--motion-normal) var(--ease-overshoot) both;
+}
+@keyframes ks-tool-pulse-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.context-liquid-gauge {
+  --cw-level: rgb(var(--ok));
+  --cw-level-dim: rgb(var(--ok) / 0.7);
+  --cw-level-glow: rgb(var(--ok) / 0.34);
+  --cw-level-height: 100%;
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--border-default) / 0.62);
+  background:
+    radial-gradient(circle at 35% 26%, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0) 32%),
+    linear-gradient(180deg, rgb(var(--surface-4) / 0.62), rgb(var(--surface-3) / 0.76));
+  box-shadow:
+    0 0 0 1px var(--cw-level-glow),
+    0 0 10px var(--cw-level-glow),
+    inset 0 1px 1px rgb(255 255 255 / 0.28),
+    inset 0 -2px 4px rgb(0 0 0 / 0.26),
+    0 1px 5px rgb(0 0 0 / 0.16);
+}
+
+.context-liquid-gauge__fill {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--cw-level-height);
+  border-radius: 0 0 999px 999px;
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.26), rgb(255 255 255 / 0.06) 18%, transparent 19%),
+    linear-gradient(180deg, var(--cw-level), var(--cw-level-dim));
+  box-shadow:
+    inset 0 9px 14px rgb(255 255 255 / 0.13),
+    inset 0 -10px 18px rgb(0 0 0 / 0.1);
+}
+
+.context-liquid-gauge__surface {
+  position: absolute;
+  right: 4px;
+  bottom: calc(var(--cw-level-height) - 1px);
+  left: 4px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.52), transparent);
+}
+
+.context-liquid-gauge__wave {
+  position: absolute;
+  right: -64%;
+  bottom: calc(var(--cw-level-height) - 2px);
+  left: -64%;
+  height: 5px;
+  border-radius: 999px;
+  opacity: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(255 255 255 / 0) 12%,
+    rgb(255 255 255 / 0.34) 28%,
+    transparent 46%,
+    rgb(255 255 255 / 0.22) 68%,
+    transparent 100%
+  );
+  filter: blur(0.25px);
+  pointer-events: none;
+}
+
+html:not(.q-minimal) .context-liquid-gauge__fill {
+  transition: height var(--motion-normal) var(--ease-expo);
+}
+
+html:not(.q-minimal) .context-liquid-gauge__surface,
+html:not(.q-minimal) .context-liquid-gauge__wave {
+  transition: bottom var(--motion-normal) var(--ease-expo);
+}
+
+html.q-full .context-liquid-gauge__wave {
+  opacity: 0.74;
+  animation: ks-context-liquid-wave 2.6s var(--ease) infinite;
+}
+
+.context-window-popover {
+  transform-origin: calc(100% - 1.5rem) 100%;
+  background:
+    radial-gradient(circle at 88% 8%, rgb(var(--ok) / 0.055), transparent 34%),
+    rgb(var(--surface-4));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.045),
+    0 18px 48px rgb(0 0 0 / 0.34),
+    0 2px 10px rgb(0 0 0 / 0.2);
+}
+
+html:not(.q-minimal) .context-window-popover {
+  animation: ks-context-popover-in var(--motion-normal) var(--ease-expo);
+}
+
+.context-effective-window-bar {
+  border: 1px solid rgb(var(--border-default) / 0.48);
+  box-shadow:
+    inset 0 1px 2px rgb(0 0 0 / 0.18),
+    0 1px 0 rgb(255 255 255 / 0.025);
+}
+
+.context-effective-window-segment {
+  height: 100%;
+  flex: 0 0 auto;
+  transform-origin: left center;
+}
+
+html:not(.q-minimal) .context-effective-window-segment {
+  animation: ks-context-segment-in var(--motion-slow) var(--ease-expo) both;
+}
+
+.context-window-facts {
+  background: linear-gradient(180deg, rgb(var(--surface-3) / 0.7), rgb(var(--surface-3) / 0.42));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.025);
+}
+
+@keyframes ks-context-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ks-context-segment-in {
+  from {
+    opacity: 0.5;
+    transform: scaleX(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.session-token-indicator {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 22% 20%, rgb(var(--info) / 0.09), transparent 42%),
+    linear-gradient(180deg, rgb(var(--surface-4) / 0.66), rgb(var(--surface-3) / 0.42));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 1px 5px rgb(0 0 0 / 0.12);
+}
+
+.session-token-indicator::before {
+  position: absolute;
+  z-index: 0;
+  inset: -80% -30%;
+  content: '';
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-34%) rotate(-14deg);
+  background: linear-gradient(
+    105deg,
+    transparent 38%,
+    rgb(var(--info) / 0.2) 47%,
+    rgb(255 255 255 / 0.18) 50%,
+    rgb(var(--ok) / 0.16) 53%,
+    transparent 62%
+  );
+}
+
+html:not(.q-minimal) .session-token-indicator {
+  transition:
+    color var(--motion-fast) var(--ease-expo),
+    border-color var(--motion-fast) var(--ease-expo),
+    box-shadow var(--motion-fast) var(--ease-expo);
+}
+
+html:not(.q-minimal) .session-token-indicator::before {
+  transition:
+    transform 560ms var(--ease-expo),
+    opacity var(--motion-fast) var(--ease-expo);
+}
+
+.session-token-indicator:hover {
+  border-color: rgb(var(--info) / 0.44);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    0 0 0 1px rgb(var(--info) / 0.1),
+    0 2px 10px rgb(var(--info) / 0.12);
+}
+
+.session-token-indicator:hover::before {
+  opacity: 1;
+  transform: translateX(34%) rotate(-14deg);
+}
+
+.token-usage-orbit {
+  display: grid;
+  width: 1.55rem;
+  height: 1.55rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 999px;
+  background: rgb(var(--surface-4) / 0.82);
+  box-shadow:
+    0 0 0 1px rgb(var(--border-default) / 0.4),
+    inset 0 1px 1px rgb(255 255 255 / 0.08);
+}
+
+.token-usage-orbit__ring {
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 0);
+  filter: drop-shadow(0 0 2px rgb(var(--info) / 0.2));
+}
+
+.token-usage-orbit__coin {
+  width: 0.9rem;
+  height: 0.9rem;
+  color: rgb(var(--fg-secondary));
+  stroke: currentcolor;
+  stroke-width: 1.05;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+html.q-full .session-token-indicator:hover .token-usage-orbit__ring {
+  animation: ks-token-orbit 2.4s linear infinite;
+}
+
+html:not(.q-minimal) .session-token-total {
+  animation: ks-token-count-in 280ms var(--ease-expo);
+}
+
+@keyframes ks-token-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ks-token-count-in {
+  from {
+    opacity: 0.45;
+    transform: translateY(2px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ks-context-liquid-wave {
+  0% {
+    transform: translateX(-9%);
+  }
+  50% {
+    transform: translateX(9%);
+  }
+  100% {
+    transform: translateX(-9%);
+  }
+}
+
+/* Collapse 组件用：grid-template-rows 0fr↔1fr 平滑过渡（高度折叠无 layout 抖动）。
+   通用 .collapse-track 由 Collapse.tsx 挂 class + inline grid-rows；这里只管 transition。 */
+html:not(.q-minimal) .collapse-track {
+  transition:
+    grid-template-rows var(--motion-slow) var(--ease-expo),
+    opacity var(--motion-slow) var(--ease-expo);
+}
+
+/* Left-sidebar footer: entries keep icon, count and badge; the labels go while they do not fit.
+   SidebarFooter.tsx measures its entries, because the width the labels need follows the fonts. */
+.sidebar-footer[data-labels='hidden'] .sidebar-footer-label {
+  display: none;
+}
+
+/* Shown for one synchronous measurement; never painted. Outranks the rule above. */
+.sidebar-footer.sidebar-footer--measure .sidebar-footer-label {
+  display: inline;
+}
+
+/* Partner can share as little as one quarter of the workspace with the detail rail.
+   Let its composer controls respond to the composer itself instead of the window so
+   resizing the rail progressively shortens labels without changing Coder. */
+.partner-composer-panel {
+  container-name: partner-composer;
+  container-type: inline-size;
+}
+
+@container partner-composer (max-width: 620px) {
+  .partner-composer-footer,
+  .partner-composer-footer__primary,
+  .partner-composer-footer__secondary {
+    flex-wrap: nowrap;
+  }
+
+  .partner-composer-footer {
+    gap: 0.375rem;
+  }
+
+  .partner-composer-footer__primary,
+  .partner-composer-footer__secondary {
+    gap: 0.25rem;
+  }
+
+  .partner-permission-selector__full {
+    display: none;
+  }
+
+  .partner-permission-selector__compact {
+    display: inline;
+  }
+
+  .partner-model-selector {
+    max-width: 9rem;
+  }
+
+  .partner-model-selector__effort,
+  .partner-model-selector__separator {
+    display: none;
+  }
+}
+
+@container partner-composer (max-width: 450px) {
+  .partner-composer-footer {
+    gap: 0.25rem;
+  }
+
+  .partner-permission-selector,
+  .partner-model-selector {
+    width: 1.75rem;
+    min-width: 1.75rem;
+    padding-inline: 0;
+    justify-content: center;
+  }
+
+  .partner-permission-selector__compact,
+  .partner-model-selector__model,
+  .partner-model-selector__chevron {
+    display: none;
+  }
+
+  .partner-permission-selector__icon {
+    display: block;
+  }
+}
+
+/* reduced-motion 兜底：所有 F068 入场/状态动画在用户偏好减少动效时全禁用（瞬切）。
+   用 !important 无条件胜出——这是 W3C/MDN 推荐的无障碍覆盖模式：reduced-motion
+   必须压过任何 specificity 的动画规则（包括 html:not(.q-minimal) .xxx 的 0,2,1）。
+   选择器仍带 html:not(.q-minimal) 前缀以保持语义一致 + 补全 .tool-card-anim /
+   .search-ring-anim 两条状态过渡规则。极简档 (q-minimal) 因主规则带 :not(.q-minimal)
+   前缀本就不施加动画，瞬切，无需再覆盖。 */
+@media (prefers-reduced-motion: reduce) {
+  html:not(.q-minimal) .reveal,
+  html:not(.q-minimal) .reveal-marker,
+  html:not(.q-minimal) .copy-pulse,
+  html:not(.q-minimal) .notice-in,
+  html:not(.q-minimal) .timeline-marker-line,
+  html:not(.q-minimal) .timeline-marker-meter,
+  .activity-spinner-comet,
+  .sidebar-status-spinner,
+  .sidebar-status-awaiting,
+  .sidebar-status-awaiting::before,
+  .sidebar-session-skeleton,
+  .sidebar-session-load-spinner,
+  html:not(.q-minimal) .tool-card-anim,
+  html:not(.q-minimal) .search-ring-anim,
+  html:not(.q-minimal) .context-liquid-gauge__fill,
+  html:not(.q-minimal) .context-liquid-gauge__surface,
+  html:not(.q-minimal) .context-liquid-gauge__wave,
+  html:not(.q-minimal) .context-window-popover,
+  html:not(.q-minimal) .context-effective-window-segment,
+  html:not(.q-minimal) .session-token-indicator,
+  html:not(.q-minimal) .session-token-indicator::before,
+  html:not(.q-minimal) .session-token-total,
+  html.q-full .session-token-indicator:hover .token-usage-orbit__ring,
+  html:not(.q-minimal) .kodax-dog-mascot__motion,
+  html:not(.q-minimal) .kodax-dog-sprite-mascot__motion,
+  html:not(.q-minimal) .collapse-track,
+  .tool-pulse-chip.is-live::after,
+  .tool-pulse-spin,
+  .tool-pulse-count,
+  .tool-pulse-tally-icon,
+  .tool-pulse-tally-count,
+  .tool-pulse-tally-time,
+  .tool-pulse-think,
+  .tool-pulse-rows-clip,
+  .tool-pulse-caret,
+  .tool-pulse-row,
+  .tool-pulse-row-icon {
+    animation: none !important;
+    transition: none !important;
+  }
+}

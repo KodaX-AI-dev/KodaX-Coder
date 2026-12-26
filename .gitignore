@@ -1,0 +1,114 @@
+# Dependencies
+node_modules/
+.pnp.*
+.yarn/
+
+# Build outputs
+dist/
+dist-electron/
+out/
+out-*/
+build/
+.managed-components/
+*.tsbuildinfo
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# IDE
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+.history/
+
+# Temp files
+*.tmp
+*.bak
+*~
+
+# Env
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Electron-builder caches
+.cache/
+*.dmg
+*.exe
+*.msi
+*.AppImage
+*.deb
+*.snap
+
+# F010: generated app icon (scripts/gen-icon.mjs, deterministic output).
+# resources/icon.png is committed so GitHub can render it in README/README_CN;
+# ICO/ICNS stay generated per build and are never checked in.
+resources/icon.ico
+resources/icon.icns
+resources/.icon-*/
+
+# KodaX Coder runtime data (should be in ~/.kodax/space/, never committed)
+.kodax/
+**/.kodax-space-test-data/
+
+# Vite / other bundler caches
+.vite/
+.turbo/
+.parcel-cache/
+.npm/
+
+# Coverage
+coverage/
+.nyc_output/
+
+# Native build artifacts (NAPI crates, future features)
+target/
+*.node
+!packages/native/**/index.d.ts
+.claude/
+
+# Playwright test outputs (e2e/ scripts checked in; runtime artifacts not)
+test-results/
+.agent/
+.repointel/
+playwright-report/
+
+# Local scratch / working files (asset generation previews, vite-preview logs, etc.)
+# Final assets are committed under apps/desktop/renderer/src/assets/; tmp/ is scratch only.
+tmp/
+
+# UI-audit working dirs (screenshots / html previews from responsive + partner audits)
+artifacts/
+vendor/*
+!vendor/issue-222/
+
+# Stray tool artifacts: remote-session attachments and pnpm lockfile
+# (this repo pins dependencies via npm package-lock.json)
+.codex-remote-attachments/
+pnpm-lock.yaml
+
+# Local diagnostics and scratch runs (never shipped)
+/scratch/
+
+# Local E2E/probe result dumps from migration and acceptance runs
+.tmp-*
+
+# Local packaged-app build outputs
+/artifacts/
+
+# Local design prototypes (not product source)
+design-demos/

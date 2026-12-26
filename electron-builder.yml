@@ -1,0 +1,375 @@
+# electron-builder configuration — unsigned installer（自家工具，不走"陌生用户公开 Beta"）
+# 原 FEATURE_027 签名 + notarize 计划已于 2026-06-05 移除，KodaX Coder 定位为
+# 自家与可信用户使用，OS 首启的 Gatekeeper / SmartScreen 警告由用户手动 Open 接受。
+#
+# 产物（F010；文件名写明系统与 CPU）：
+#   - Windows:  out/KodaX-Coder-${version}-windows-x64-Setup.exe     (NSIS 安装版, x64)
+#               out/KodaX-Coder-${version}-windows-x64-Portable.exe  (Portable 单文件免安装版, x64)
+#   - macOS:    out/KodaX-Coder-${version}-macos-${arch}.dmg         (DMG, x64 + arm64)
+#               out/KodaX-Coder-${version}-macos-${arch}.zip         (auto-update, x64 + arm64)
+#   - Linux:    out/KodaX-Coder-${version}-linux-x86_64.AppImage     (AppImage, x64)
+#               out/KodaX-Coder-${version}-linux-amd64.deb           (deb, x64)
+#               out/KodaX-Coder-${version}-linux-arm64.AppImage      (AppImage, arm64, F150)
+#               out/KodaX-Coder-${version}-linux-arm64.deb            (deb, arm64, F150)
+#
+# 体积目标：< 200 MB（排除 test/cache/source map 与运行时不用的依赖；Electron 本体约占一半）
+
+appId: ai.kodax.coder
+productName: KodaX Coder
+copyright: Copyright © 2026 icetomoyo
+
+directories:
+  output: out
+  buildResources: resources
+
+files:
+  - 'dist-electron/**/*'
+  - '!dist-electron/bundled-extensions/**/*'
+  - 'apps/desktop/dist/**/*'
+  - 'packages/*/dist/**/*'
+  # Runtime-loaded native keychain module. The Electron main bundle imports this
+  # dynamically, so electron-builder will not discover it from static imports.
+  - 'node_modules/@napi-rs/keyring/**/*'
+  - 'node_modules/@napi-rs/keyring-*/**/*'
+  # SQLite catalog for artifact metadata. better-sqlite3 is externalized from
+  # the main bundle and loads a native binding at runtime.
+  - 'node_modules/better-sqlite3/**/*'
+  # ...but drop the ~44 MB of build residue electron-builder would otherwise
+  # ship: the sqlite amalgamation (deps/), the C++ sources (src/), and the whole
+  # MSVC build tree (build/** — intermediate obj/tlog/.iobj/.ipdb/.pdb/.lib,
+  # vcxproj, and test_extension.* artifacts). Only the compiled binding
+  # build/Release/better_sqlite3.node (~1.9 MB) is loaded at runtime, so
+  # re-include just that one file after excluding the tree. (electron-builder
+  # auto-includes the full production dependency, so an allowlist alone does not
+  # trim it — explicit excludes are required.)
+  - '!**/node_modules/better-sqlite3/deps/**'
+  - '!**/node_modules/better-sqlite3/src/**'
+  - '!**/node_modules/better-sqlite3/build/**'
+  - 'node_modules/better-sqlite3/build/Release/better_sqlite3.node'
+  - 'node_modules/bindings/**/*'
+  - 'node_modules/file-uri-to-path/**/*'
+  # ASRT launches platform helpers by physical filesystem path. Keeping its JS
+  # facade inside app.asar (even with vendor binaries under app.asar.unpacked)
+  # leaves import.meta.url pointing at app.asar and makes spawn fail with ENOENT.
+  # Ship the complete runtime chain through extraResources instead.
+  - '!**/node_modules/@anthropic-ai/sandbox-runtime/**'
+  - 'package.json'
+  # pdfjs-dist lists @napi-rs/canvas (~36 MB native Skia) only as an optional
+  # dependency for rendering pages inside Node. Nothing here does that: the SDK
+  # injects build/pdf.mjs into a Chromium page as text, and Space's source
+  # extraction worker bundles the standard build for text only. The legacy/
+  # build is unused for the same reason.
+  - '!**/node_modules/@napi-rs/canvas*/**'
+  - '!**/node_modules/pdfjs-dist/legacy/**'
+  - '!**/node_modules/*/{CHANGELOG.md,README.md,readme.md,HISTORY.md,LICENSE,license,*.d.ts.map}'
+  - '!**/node_modules/.cache/**'
+  # 只排除 100% 测试框架约定目录（jest 的 __tests__/__mocks__，永不属于运行时）。
+  # ⚠️ 绝不按 doc/docs/test/example 这种"看着像非运行时"的目录名盲删 node_modules——
+  # 这些名字可能是包的运行时代码：例如 yaml 的 dist/doc/ 含 directives.js / Document.js，
+  # 被 compose/composer.js `require('../doc/directives.js')`。曾用 doc 通配把它删掉，导致打包后
+  # SDK 加载即 "Cannot find module '../doc/directives.js'"、主进程崩、窗口不创建。
+  # 源码/文档/sourcemap 的体积裁剪已由下面的 *.md / *.map / *.ts 扩展名规则安全覆盖（按文件不按目录）。
+  - '!**/__tests__/**'
+  - '!**/__mocks__/**'
+  - '!**/*.{md,markdown}'
+  - '!**/*.map'
+  - '!**/*.pdb'
+  - '!**/.bin/**'
+  - '!**/*.{ts,tsx,scss,less}'
+  # 安全兜底：放宽目录排除后，显式挡掉任何依赖里可能夹带的凭据文件（避免被打进 asar 安装包）。
+  - '!**/.env'
+  - '!**/.env.*'
+  - '!**/*.{key,pem}'
+  - '!**/{credentials,secrets}.json'
+  # KodaX builtin skills are runtime resources, not documentation. Restore
+  # SKILL.md plus Markdown support files after the broad Markdown exclusion
+  # above; otherwise development discovers them but packaged apps do not.
+  # ⚠️ Keep these from/to entries LAST. electron-builder groups string patterns
+  # that follow a from/to entry into a separate set and merges that set AHEAD of
+  # the earlier patterns, so every exclusion above would sit before the
+  # dist-electron / apps/desktop/dist includes and be re-included by them (this
+  # once shipped ~44 MB of renderer source maps).
+  - from: node_modules/@kodax-ai/kodax/dist/builtin
+    to: node_modules/@kodax-ai/kodax/dist/builtin
+    filter:
+      - '**/*.{md,markdown}'
+  - from: node_modules/@kodax-ai/kodax/dist/artifacts/skills
+    to: node_modules/@kodax-ai/kodax/dist/artifacts/skills
+    filter:
+      - '**/*.{md,markdown}'
+
+# Disable smartUnpack so native binaries inside @kodax-ai/kodax/dist/native/ do
+# not implicitly unpack the entire SDK (hundreds of dist/chunks/*.js files) onto
+# disk. Every binary and real-Node asset is listed explicitly in asarUnpack.
+asar:
+  smartUnpack: false
+
+# Ship only the Electron/Chromium framework locales the app actually uses
+# (the renderer's own zh/en i18n is bundled in JS and is unaffected). Electron
+# bundles ~55 locale .pak files (~47 MB raw); restricting to en-US + zh-CN
+# trims the rest. Chromium's built-in chrome (context menus, etc.) falls back to
+# en-US for any unlisted locale, which is fine for a zh/en product.
+electronLanguages:
+  - en-US
+  - zh-CN
+
+extraResources:
+  - from: resources/space-builtins.mjs
+    to: space-builtins.mjs
+  - from: resources/space-artifacts.mjs
+    to: space-artifacts.mjs
+  - from: resources/kodax-license-policy.json
+    to: kodax-license-policy.json
+  # BrowserWindow needs a real runtime path for the native Windows
+  # taskbar/Alt+Tab icon; embedding the ICO in PE resources is not sufficient
+  # for every Windows shell/custom-titlebar path. Shipping this tiny file on all
+  # targets keeps platform overrides from shadowing the shared resource list.
+  - from: resources/icon.ico
+    to: icon.ico
+  # The trusted data: boot screen embeds the real KodaX raster mark so the
+  # first visible frame never depends on app:// renderer readiness.
+  - from: resources/icon.png
+    to: icon.png
+  # Space-owned builtin skills stay outside app.asar so their Python/Node/shell
+  # scripts and binary assets have normal filesystem paths. They are still
+  # installer-owned and registered automatically during main-process startup.
+  - from: resources/builtin-skills
+    to: builtin-skills
+    filter:
+      - '**/*'
+  # Built-in Terminal uses node-pty from the desktop workspace. Keeping it as an
+  # extra resource avoids electron-builder trying to rebuild this workspace-only
+  # native dependency while still placing it on Node's runtime module path
+  # (resources/node_modules) for require('node-pty') from app.asar.
+  - from: node_modules/node-pty
+    to: node_modules/node-pty
+    filter:
+      - 'package.json'
+      - 'lib/**/*'
+      - '!lib/**/*.test.js'
+      # node-pty loads only the running platform/arch; foreign prebuilds are
+      # unused (unlike the SDK's separately verified, complete native bundle).
+      - 'prebuilds/${env.KODAX_BUILD_TARGET_PLATFORM}-${arch}/**/*'
+      - 'build/Release/*.node'
+      - 'build/Release/conpty/**/*'
+      - 'build/Release/spawn-helper'
+      - 'build/Release/winpty-agent.exe'
+      - 'build/Release/winpty.dll'
+      - '!prebuilds/**/*.pdb'
+      - '!**/*.map'
+      - '!**/*.{md,markdown}'
+      - '!**/*.{ts,tsx}'
+  # KodaX beta.3 ships audited ASRT bytes and dependencies inside its package.
+  # Copy that exact chain; do not substitute unpatched, hoisted registry copies.
+  # KodaX's ASRT adapter resolves this package from resources/node_modules when
+  # loaded by code in app.asar. The vendor executables must remain on a real
+  # filesystem path because ASRT passes them directly to child_process.spawn.
+  - from: node_modules/@kodax-ai/kodax/node_modules/@anthropic-ai/sandbox-runtime
+    to: node_modules/@anthropic-ai/sandbox-runtime
+    filter:
+      - 'package.json'
+      - 'LICENSE'
+      - 'dist/**/*.js'
+      - 'vendor/seccomp/arm64/apply-seccomp'
+      - 'vendor/seccomp/x64/apply-seccomp'
+      - 'vendor/srt-win/arm64/srt-win.exe'
+      - 'vendor/srt-win/x64/srt-win.exe'
+  # Nested node_modules are excluded by electron-builder's FileSet traversal,
+  # so ASRT's pinned Commander 12 runtime needs its own physical resource set.
+  - from: node_modules/@kodax-ai/kodax/node_modules/@anthropic-ai/sandbox-runtime/node_modules/commander
+    to: node_modules/@anthropic-ai/sandbox-runtime/node_modules/commander
+    filter:
+      - 'package.json'
+      - 'LICENSE'
+      - 'index.js'
+      - 'esm.mjs'
+      - 'lib/**/*.js'
+  - from: node_modules/@kodax-ai/kodax/node_modules/@pondwader/socks5-server
+    to: node_modules/@pondwader/socks5-server
+    filter:
+      - 'package.json'
+      - 'LICENSE'
+      - 'dist/**/*.js'
+      - 'dist/**/*.mjs'
+  - from: node_modules/@kodax-ai/kodax/node_modules/node-forge
+    to: node_modules/node-forge
+    filter:
+      - 'package.json'
+      - 'LICENSE'
+      - 'lib/**/*.js'
+  - from: node_modules/@kodax-ai/kodax/node_modules/zod
+    to: node_modules/zod
+    filter:
+      - 'package.json'
+      - 'LICENSE'
+      - '**/*.js'
+      - '**/*.cjs'
+      - '**/*.mjs'
+
+# build:smoke 已经把 renderer + main 全 bundle 进 dist*。
+# native 模块（keytar 等）走 asarUnpack——asar 内 require .node 会失败。
+# KodaX native 目录必须整体解包；只解包 .node 会让 SDK 选中 app.asar.unpacked，
+# 但 Windows sandbox .exe 与 manifest 仍留在 asar，最终形成不可运行的混合目录。
+asarUnpack:
+  - '**/*.node'
+  - 'node_modules/@esbuild/**'
+  - 'node_modules/esbuild/bin/**'
+  - '**/node_modules/@kodax-ai/kodax/dist/native/**'
+  # Artifact workers execute under real Node, which cannot read ASAR paths.
+  # Keep their relative assets, package scope and non-consolidated renderer
+  # entrypoints physical. Pure-JS dependencies (yaml, fflate, jszip, pngjs,
+  # fast-xml-parser, pptxgenjs) stay packed in app.asar for Electron and are
+  # staged as single-file esbuild bundles in app.asar.unpacked by afterPack so
+  # Windows installers do not extract thousands of loose .js files.
+  - 'node_modules/@kodax-ai/kodax/package.json'
+  - 'node_modules/@kodax-ai/kodax/dist/artifacts/**'
+  # Builtin Skill scripts are run by a real `node`; the SDK resolves the builtin
+  # root to this unpacked copy.
+  - 'node_modules/@kodax-ai/kodax/dist/builtin/**'
+  # Artifact rendering loads @aiden0z/pptx-renderer/browser (self-contained) and
+  # docx.browser.js (self-contained); echarts, zrender, lodash-es and konva stay
+  # inside app.asar instead of unpacking >1,500 loose JS files onto disk.
+  - '**/node_modules/@aiden0z/pptx-renderer/package.json'
+  - '**/node_modules/@aiden0z/pptx-renderer/dist/aiden0z-pptx-renderer.browser.es.js'
+  - '**/node_modules/docx-renderer/package.json'
+  - '**/node_modules/docx-renderer/dist/**'
+  # Artifact workers only read pdf.mjs, pdf.worker.mjs, and package.json on disk;
+  # cmaps/standard_fonts/web remain packed inside app.asar.
+  - '**/node_modules/pdfjs-dist/package.json'
+  - '**/node_modules/pdfjs-dist/build/pdf.mjs'
+  - '**/node_modules/pdfjs-dist/build/pdf.worker.mjs'
+  # Keep Playwright's Node runtime physical while omitting bin/*.ps1/*.sh install
+  # scripts and lib/vite trace-viewer assets from unpacked disk extraction.
+  - '**/node_modules/playwright-core/package.json'
+  - '**/node_modules/playwright-core/browsers.json'
+  - '**/node_modules/playwright-core/cli.js'
+  - '**/node_modules/playwright-core/index.js'
+  - '**/node_modules/playwright-core/index.mjs'
+  - '**/node_modules/playwright-core/lib/bootstrap.js'
+  - '**/node_modules/playwright-core/lib/coreBundle.js'
+  - '**/node_modules/playwright-core/lib/package.js'
+  - '**/node_modules/playwright-core/lib/serverRegistry.js'
+  - '**/node_modules/playwright-core/lib/utilsBundle.js'
+  - '**/node_modules/playwright-core/lib/webp_codec.wasm'
+  - '**/node_modules/playwright-core/lib/entry/**'
+  - '**/node_modules/playwright-core/lib/server/**'
+  - '**/node_modules/playwright-core/lib/tools/**'
+  - '**/node_modules/@silvia-odwyer/photon-node/**'
+  - '**/node_modules/@napi-rs/keyring-*/**'
+  - '**/node_modules/better-sqlite3/**'
+  # Keep better-sqlite3's native-binding resolver chain on the filesystem next to
+  # the unpacked .node (tiny: ~25 KB) so require('bindings') never has to cross
+  # the asar boundary.
+  - '**/node_modules/bindings/**'
+  - '**/node_modules/file-uri-to-path/**'
+
+afterPack: scripts/after-pack.cjs
+
+mac:
+  compression: maximum
+  category: public.app-category.developer-tools
+  target:
+    - target: dmg
+    - target: zip
+  # Electron 42 UNNotification requires a valid code signature. Ad-hoc signing
+  # needs no certificate and does not provide Developer ID trust or notarization.
+  identity: '-'
+  # SDK native artifacts are hash-pinned. Seal resources in the outer bundle
+  # without rewriting their existing signatures or vendor bytes.
+  signIgnore:
+    - 'Contents/Resources/'
+  hardenedRuntime: false
+  icon: resources/icon.png # electron-builder 自动从 PNG 生成 icns
+  # Every artifact name carries its OS: mac and linux share arch names (arm64).
+  artifactName: 'KodaX-Coder-${version}-macos-${arch}.${ext}'
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  # Keep the built-in sign/edit step disabled for unsigned builds. The
+  # afterPack hook edits only the main exe resources so Windows process/task
+  # lists show KodaX Coder instead of Electron without pulling winCodeSign.
+  signAndEditExecutable: false
+  # Explicit multi-size ICO is generated by scripts/gen-icon.mjs. It is used by
+  # both the unpacked app exe and the outer NSIS portable launcher.
+  icon: resources/icon.ico
+  # ⚠️ artifactName 不放在 win 顶层 —— 否则 nsis / portable 两个 target 共用同名 → 产物互相覆盖。
+  # 每个 target 块各自指定 artifactName。
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  # .kodax/space retains encrypted credentials after uninstall. Preserve the
+  # Electron Local State key as well, or reinstall strands those credentials.
+  deleteAppDataOnUninstall: false
+  shortcutName: KodaX Coder
+  artifactName: 'KodaX-Coder-${version}-windows-${arch}-Setup.${ext}'
+
+# Portable 单文件免安装版（F010 v0.1.9 起）：双击直接运行，无需安装、无写注册表。
+# 数据目录：便携版**与 dev / 安装版一致，都用 ~/.kodax**（不再跟随 exe 目录）。
+# 早期版本曾按 PORTABLE_EXECUTABLE_DIR 把 Space 数据重定向到 <exe>/.kodax，但 SDK 的
+# sessions 不跟随 → 便携版里"session 正常、workflow 全空"的半便携不一致。现已取消该重定向
+# （见 apps/desktop/electron/kodax/data-paths.ts）。需要独立数据档用 KODAX_HOME（KODAX_PROFILE_DIR 已弃用）。
+portable:
+  artifactName: 'KodaX-Coder-${version}-windows-${arch}-Portable.${ext}'
+
+linux:
+  category: Development
+  # F150: arch comes from the CLI (build:linux --x64 / build:linux:arm64 --arm64), as on macOS.
+  target:
+    - AppImage
+    - deb
+  icon: resources/icon.png
+  artifactName: 'KodaX-Coder-${version}-linux-${arch}.${ext}'
+  synopsis: Provider-neutral, local-first AI agent desktop client
+  description: KodaX Coder — desktop client for the KodaX ecosystem for coding agents.
+  maintainer: icetomoyo <icetomoyo@gmail.com>
+  vendor: icetomoyo
+
+appImage:
+  # Keep the complete runtime below the 200 MiB installer gate. The pinned
+  # FUSE2 AppImage toolset supports xz with a 1 MiB SquashFS block size.
+  compression: xz
+
+extraMetadata:
+  main: dist-electron/main.js
+
+# F021 v0.1.5：把 Space 注册为 .mcpb / .dxt 的默认应用。
+# - macOS：electron-builder 把这两条扩展自动转 CFBundleDocumentTypes / UTExportedTypeDeclarations 入 Info.plist
+# - Windows：写注册表项 HKCU\Software\Classes\.mcpb / .dxt → 关联 Space
+# - Linux：写 .desktop MimeType（部分发行版兼容，未列在 mime-info 数据库的需用户配置）
+#
+# 双击 / Open With 触发 OS 路由到 Space main 进程：
+#   - macOS：app.on('open-file', ...)
+#   - Windows / Linux：second-instance 拿 argv，或冷启动 process.argv 拿
+# main 拿到 path 后调 ipc/mcpb.installMcpb 走跟"Install ext"按钮同款流程。
+fileAssociations:
+  - ext: mcpb
+    name: MCP Bundle
+    description: KodaX MCP Desktop Extension
+    role: Editor
+  - ext: dxt
+    name: Desktop Extension
+    description: Anthropic Desktop Extension
+    role: Editor
+
+# 自动更新 channel —— F022 (v0.1.3)
+# 走 GitHub Releases，latest.yml / latest-mac.yml / latest-linux.yml
+# 由 electron-builder 在 publish 时自动生成 + 上传。
+# electron-updater 在 main 进程通过本配置定位 release feed。
+publish:
+  - provider: github
+    owner: KodaX-AI-dev
+    repo: KodaX-Coder
+    releaseType: release
+
+# 不内嵌 KodaX-private 任何代码（见 HLD §18）
+# KodaX SDK 通过 node_modules 引入 (FEATURE_003)

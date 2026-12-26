@@ -1,0 +1,187 @@
+import { afterEach, beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { forkSessionForIpc, recoverSessionForIpc, rewindSessionForIpc } from '../ipc/session.js';
+import { kodaxHost } from '../kodax/host.js';
+import { runtimeHostAdapter } from '../kodax/runtime-host-adapter.js';
+import {
+  SessionRuntimeStore,
+  setSessionRuntimeStoreForTesting,
+} from '../kodax/session-runtime-store.js';
+import { setUserConfigImpl, type KodaxUserConfigImpl } from '../kodax/user-config.js';
+import { providerConfigStore } from '../providers/config.js';
+import { installSessionStoreMock, type MockSessionState } from './_helpers/session-store-mock.js';
+
+const mutableProviderConfigStore = providerConfigStore as unknown as {
+  spaceCache: unknown;
+  customCache: unknown;
+  spaceFile: string;
+  spaceDir: string;
+  customFile: string;
+  customDir: string;
+};
+
+let mockState: MockSessionState;
+let tmpDir = '';
+let runtimeStore: SessionRuntimeStore;
+let originalProviderConfigStore: typeof mutableProviderConfigStore;
+
+beforeEach(async () => {
+  originalProviderConfigStore = { ...mutableProviderConfigStore };
+  mockState = installSessionStoreMock();
+  const userConfig: KodaxUserConfigImpl = {
+    loadConfig: (() => ({ provider: 'anthropic' })) as never,
+    registerCustomProviders: (() => undefined) as never,
+  };
+  setUserConfigImpl(userConfig);
+  tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'kodax-historical-mutation-ipc-'));
+  mutableProviderConfigStore.spaceCache = null;
+  mutableProviderConfigStore.customCache = null;
+  mutableProviderConfigStore.spaceFile = path.join(tmpDir, 'space.json');
+  mutableProviderConfigStore.spaceDir = tmpDir;
+  mutableProviderConfigStore.customFile = path.join(tmpDir, 'custom.json');
+  mutableProviderConfigStore.customDir = tmpDir;
+  runtimeStore = new SessionRuntimeStore(path.join(tmpDir, 'session-runtime'));
+  setSessionRuntimeStoreForTesting(runtimeStore);
+  await kodaxHost.disposeAll();
+});
+
+afterEach(async () => {
+  const cleanupErrors: unknown[] = [];
+  try {
+    await kodaxHost.disposeAll();
+  } catch (error) {
+    cleanupErrors.push(error);
+  }
+  const synchronousCleanups: readonly (() => void)[] = [
+    () => setUserConfigImpl(null),
+    () => setSessionRuntimeStoreForTesting(null),
+    () => mockState.reset(),
+    () => Object.assign(mutableProviderConfigStore, originalProviderConfigStore),
+  ];
+  for (const cleanup of synchronousCleanups) {
+    try {
+      cleanup();
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+  }
+  try {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  } catch (error) {
+    cleanupErrors.push(error);
+  }
+  if (cleanupErrors.length > 0) {
+    throw new AggregateError(cleanupErrors, 'Failed to clean up historical Session IPC test');
+  }
+});
+
+test('session.fork resumes a persisted-only Session and forks at its Host-resolved turn', async () => {
+  const sessionId = 's_persisted_fork_source';
+  const turn = { sessionId, ref: 'turnref:fork_tail' };
+  mockState.seedTagged(sessionId, 'C:/proj/example', 'code', 'historical fork source');
+  await runtimeStore.set(sessionId, { provider: 'anthropic' });
+  assert.equal(kodaxHost.get(sessionId), undefined);
+
+  const adapter = runtimeHostAdapter as unknown as Record<string, unknown>;
+  const originalReady = adapter.hasReadyRuntime;
+  const originalFork = adapter.forkSession;
+  let receivedTurn: unknown;
+  try {
+    adapter.hasReadyRuntime = () => true;
+    adapter.forkSession = async (input: { readonly turn?: unknown }) => {
+      receivedTurn = input.turn;
+      return { id: 's_persisted_fork_child' };
+    };
+
+    const result = await forkSessionForIpc({ sessionId, forkPointTurnIdx: 4, turn });
+
+    assert.ok('newSessionId' in result);
+    assert.equal(result.newSessionId, 's_persisted_fork_child');
+    assert.equal(kodaxHost.get(sessionId)?.sessionId, sessionId);
+    assert.deepEqual(receivedTurn, turn);
+  } finally {
+    adapter.hasReadyRuntime = originalReady;
+    adapter.forkSession = originalFork;
+  }
+});
+
+test('session.recover resumes a persisted-only Session and registers the Runtime-recovered child', async () => {
+  const sessionId = 's_persisted_recover_source';
+  mockState.seedTagged(sessionId, 'C:/proj/example', 'code', 'rejected history source');
+  await runtimeStore.set(sessionId, { provider: 'anthropic' });
+  assert.equal(kodaxHost.get(sessionId), undefined);
+
+  const adapter = runtimeHostAdapter as unknown as Record<string, unknown>;
+  const originalReady = adapter.hasReadyRuntime;
+  const originalRecover = adapter.recoverSession;
+  const received: unknown[] = [];
+  try {
+    adapter.hasReadyRuntime = () => true;
+    adapter.recoverSession = async (input: unknown) => {
+      received.push(input);
+      return { id: 's_recovered_child', title: 'Recovered: rejected history source' };
+    };
+
+    const result = await recoverSessionForIpc({ sessionId });
+
+    assert.equal(result.newSessionId, 's_recovered_child');
+    assert.equal(result.title, 'Recovered: rejected history source');
+    assert.deepEqual(received, [sessionId]);
+    const child = kodaxHost.get('s_recovered_child');
+    assert.equal(child?.surface, 'code');
+    assert.equal(child?.projectRoot, kodaxHost.get(sessionId)?.projectRoot);
+    assert.equal(child?.title, 'Recovered: rejected history source');
+  } finally {
+    adapter.hasReadyRuntime = originalReady;
+    adapter.recoverSession = originalRecover;
+  }
+});
+
+test('session.rewind resumes a persisted-only Session and rewinds to its Host-resolved turn', async () => {
+  const sessionId = 's_persisted_rewind_source';
+  const turn = { sessionId, ref: 'turnref:rewind_tail' };
+  mockState.seedTagged(sessionId, 'C:/proj/example', 'code', 'historical rewind source');
+  await runtimeStore.set(sessionId, { provider: 'anthropic' });
+  assert.equal(kodaxHost.get(sessionId), undefined);
+
+  const adapter = runtimeHostAdapter as unknown as Record<string, unknown>;
+  const originalReady = adapter.hasReadyRuntime;
+  const originalRewind = adapter.rewindSession;
+  const originalResolve = adapter.resolveHistoryTurn;
+  let receivedTurn: unknown;
+  try {
+    adapter.hasReadyRuntime = () => true;
+    adapter.resolveHistoryTurn = async () => ({
+      status: 'ready',
+      turn,
+      turnIndex: 4,
+      hasLaterTurn: true,
+      activeRunId: null,
+    });
+    adapter.rewindSession = async (input: { readonly turn?: unknown }) => {
+      receivedTurn = input.turn;
+      return { id: sessionId };
+    };
+
+    const result = await rewindSessionForIpc({
+      sessionId,
+      rewindPastTurnIdx: 4,
+      confirmedTurn: {
+        selector: { kind: 'item', itemId: 'item_rewind_tail' },
+        turn,
+        activeRunId: null,
+      },
+    });
+
+    assert.deepEqual(result, { ok: true, diskRewound: true });
+    assert.equal(kodaxHost.get(sessionId)?.sessionId, sessionId);
+    assert.deepEqual(receivedTurn, turn);
+  } finally {
+    adapter.hasReadyRuntime = originalReady;
+    adapter.rewindSession = originalRewind;
+    adapter.resolveHistoryTurn = originalResolve;
+  }
+});

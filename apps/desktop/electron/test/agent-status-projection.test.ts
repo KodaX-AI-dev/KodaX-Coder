@@ -1,0 +1,344 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildAgentStatuses,
+  partitionTaskDockAgents,
+  scopeAgentActorSnapshotToCurrentTurn,
+  type AgentStatusViewModel,
+} from '../../renderer/src/shell/agentStatusProjection.js';
+import { messages, type MessageKey } from '../../renderer/src/i18n/messages.js';
+import type { AgentActorTreeSnapshotT, SessionProductItem } from '@kodax-space/space-ipc-schema';
+import { productToolCalls } from '../../renderer/src/features/session/productTools.js';
+
+type Status = Parameters<typeof buildAgentStatuses>[0];
+
+test('Task Dock folds only finished child agents beyond the first three', () => {
+  const agent = (id: string, state: AgentStatusViewModel['state']): AgentStatusViewModel => ({
+    id,
+    title: id,
+    state,
+  });
+  const root = agent('/root', 'completed');
+  const active = agent('/root/active', 'active');
+  const waiting = agent('/root/waiting', 'waiting');
+  const finished = [
+    agent('/root/latest', 'completed'),
+    agent('/root/failed', 'error'),
+    agent('/root/interrupted', 'interrupted'),
+    agent('/root/earliest', 'completed'),
+  ];
+  const { visible, overflow } = partitionTaskDockAgents([root, active, ...finished, waiting]);
+  assert.deepEqual(visible, [root, active, ...finished.slice(0, 3), waiting]);
+  assert.deepEqual(overflow, finished.slice(3));
+});
+
+test('Runtime root state never overrides the active managed worker', () => {
+  const agents = buildAgentStatuses(
+    makeStatus({ activeWorkerId: 'child', activeWorkerTitle: 'Child' }),
+    undefined,
+    undefined,
+    undefined,
+    'unknown',
+  );
+  assert.equal(agents.find((agent) => agent.id === 'child')?.state, 'active');
+  assert.equal(agents.find((agent) => agent.id === '__kodax-space:main__')?.state, 'waiting');
+});
+
+test('a managed task without an active worker yields no worker row', () => {
+  assert.deepEqual(buildAgentStatuses(makeStatus({ idleWaiting: true })), []);
+});
+
+test('root status follows the foreground Run even when the control Actor has no Turn', () => {
+  const snapshot: AgentActorTreeSnapshotT = {
+    runtimeId: 'runtime',
+    revision: 1,
+    eventCursor: 1,
+    maxConcurrentThreads: 4,
+    sessionId: 'session',
+    rootPath: '/root',
+    activeNonRootTurns: 0,
+    actors: [
+      {
+        path: '/root',
+        taskName: 'root',
+        kind: 'native',
+        state: 'running',
+        revision: 1,
+        createdAt: '2026-09-28T08:00:00Z',
+        updatedAt: '2026-09-28T08:00:00Z',
+      },
+    ],
+  };
+  assert.equal(
+    buildAgentStatuses(undefined, undefined, snapshot, undefined, 'running')[0].state,
+    'active',
+  );
+  const unknown = buildAgentStatuses(undefined, undefined, snapshot, undefined, 'unknown')[0];
+  assert.equal(unknown.state, 'waiting');
+  assert.match(unknown.latest ?? '', /unconfirmed/i);
+  assert.equal(buildAgentStatuses(undefined, undefined, snapshot)[0].state, 'idle');
+  for (const [phase, state] of [
+    ['interrupted', 'interrupted'],
+    ['cancelled', 'interrupted'],
+    ['completed', 'completed'],
+    ['failed', 'error'],
+  ] as const) {
+    assert.equal(
+      buildAgentStatuses(undefined, undefined, snapshot, undefined, phase)[0].state,
+      state,
+    );
+  }
+});
+
+function makeStatus(overrides: Partial<NonNullable<Status>> = {}): NonNullable<Status> {
+  return {
+    harnessProfile: 'H2_PLAN_EXECUTE_EVAL',
+    idleWaiting: false,
+    ...overrides,
+  };
+}
+
+test('agent status projection shows semantic active worker status', () => {
+  const statuses = buildAgentStatuses(
+    makeStatus({
+      activeWorkerId: 'research-1',
+      activeWorkerTitle: 'Research worker',
+      phase: 'source_review',
+      note: 'Confirmed changes should route to review workspace',
+    }),
+  );
+
+  assert.equal(statuses.length, 1);
+  assert.equal(statuses[0].title, 'Research worker');
+  assert.equal(statuses[0].state, 'active');
+  assert.equal(statuses[0].role, 'research');
+  assert.equal(statuses[0].responsibility, 'Source review');
+  assert.equal(statuses[0].latest, 'Confirmed changes should route to review workspace');
+});
+
+test('agent status projection avoids surfacing uuid-like titles', () => {
+  const statuses = buildAgentStatuses(
+    makeStatus({
+      activeWorkerId: 'worker-1234567890',
+      activeWorkerTitle: 'abc123def456',
+    }),
+  );
+
+  assert.equal(statuses.length, 1);
+  assert.equal(statuses[0].title, 'Worker');
+});
+
+test('agent status projection localizes generated fallback labels', () => {
+  const t = (key: MessageKey): string => messages['zh-CN'][key];
+  const statuses = buildAgentStatuses(
+    makeStatus({
+      activeWorkerId: 'worker-1234567890',
+      activeWorkerTitle: 'abc123def456',
+    }),
+    t,
+  );
+
+  assert.equal(statuses[0].title, '执行代理');
+  assert.equal(statuses[0].role, '执行代理');
+  assert.equal(statuses[0].responsibility, '执行中');
+});
+
+test('agent status projection reuses cached view for the same status snapshot', () => {
+  const status = makeStatus({
+    activeWorkerId: 'worker-1',
+    activeWorkerTitle: 'Research worker',
+    note: 'Checking cache reuse',
+  });
+
+  assert.strictEqual(buildAgentStatuses(status), buildAgentStatuses(status));
+});
+
+test('Actor tree projection is canonical and includes recursive Agent lifecycle', () => {
+  const snapshot: AgentActorTreeSnapshotT = {
+    runtimeId: 'rt_1',
+    sessionId: 's_1',
+    rootPath: '/root',
+    revision: 5,
+    eventCursor: 8,
+    activeNonRootTurns: 1,
+    maxConcurrentThreads: 4,
+    actors: [
+      {
+        path: '/root',
+        taskName: 'root',
+        kind: 'native',
+        state: 'running',
+        createdAt: '2026-07-27T00:00:00.000Z',
+        updatedAt: '2026-07-27T00:00:03.000Z',
+        revision: 2,
+      },
+      {
+        path: '/root/review/final',
+        taskName: 'final-review',
+        parentPath: '/root/review',
+        kind: 'constructed',
+        state: 'idle',
+        createdAt: '2026-07-27T00:00:01.000Z',
+        updatedAt: '2026-07-27T00:00:03.000Z',
+        revision: 4,
+        latestTurn: {
+          turnId: 'turn_review',
+          state: 'interrupted',
+          summary: 'Stopped after parent cancellation',
+          summaryTruncated: false,
+          recentActivity: [
+            {
+              sequence: 8,
+              kind: 'status',
+              summary: 'Review interrupted',
+              createdAt: '2026-07-27T00:00:03.000Z',
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const legacy = makeStatus({
+    activeWorkerId: 'worker',
+    activeWorkerTitle: 'Worker',
+    phase: 'implementation',
+    note: 'Delegating review',
+  });
+
+  const statuses = buildAgentStatuses(legacy, undefined, snapshot);
+
+  assert.deepEqual(
+    statuses.map((status) => [status.id, status.title, status.state]),
+    [
+      ['/root', 'Root Agent', 'active'],
+      ['/root/review/final', 'final-review', 'interrupted'],
+    ],
+  );
+  assert.equal(statuses[0]?.responsibility, 'Implementation');
+  assert.equal(statuses[0]?.latest, 'Delegating review');
+  assert.equal(statuses[1]?.latest, 'Review interrupted');
+  assert.equal(statuses[1]?.trace?.[0]?.kind, 'status');
+  assert.strictEqual(
+    buildAgentStatuses(legacy, undefined, snapshot),
+    buildAgentStatuses(legacy, undefined, snapshot),
+  );
+  assert.equal(buildAgentStatuses(undefined, undefined, snapshot)[0]?.state, 'idle');
+});
+
+test('current-turn Actor scope excludes completed Agents from earlier turns', () => {
+  const snapshot: AgentActorTreeSnapshotT = {
+    runtimeId: 'rt_1',
+    sessionId: 's_1',
+    rootPath: '/root',
+    revision: 12,
+    eventCursor: 30,
+    activeNonRootTurns: 2,
+    maxConcurrentThreads: 4,
+    actors: [
+      makeActor('/root', 'root'),
+      makeActor('/root/md-to-html', 'md-to-html', 'turn_md', 'completed'),
+      makeActor('/root/html-to-pdf', 'html-to-pdf', 'turn_pdf', 'completed'),
+      makeActor('/root/shanghai-json', 'shanghai-json', 'turn_shanghai', 'completed'),
+      makeActor('/root/beijing-json', 'beijing-json', 'turn_beijing', 'running'),
+    ],
+  };
+  const spawn = (callId: string, actorPath: string, turnId: string): SessionProductItem => ({
+    id: callId,
+    type: 'tool',
+    text: JSON.stringify({ actorPath, turnId }),
+    tool: { callId, name: 'spawn_agent', status: 'success' },
+  });
+  const items: SessionProductItem[] = [
+    { id: 'old', type: 'user', text: 'convert' },
+    spawn('spawn_old', '/root/html-to-pdf', 'turn_pdf'),
+    { id: 'current', type: 'user', text: 'cities' },
+    spawn('spawn_shanghai', '/root/shanghai-json', 'turn_shanghai'),
+    spawn('spawn_beijing', '/root/beijing-json', 'turn_beijing'),
+  ];
+
+  const scoped = scopeAgentActorSnapshotToCurrentTurn(snapshot, productToolCalls(items, 'turn'));
+
+  assert.deepEqual(
+    scoped?.actors.map((actor) => actor.path),
+    ['/root', '/root/shanghai-json', '/root/beijing-json'],
+  );
+  assert.equal(scoped?.activeNonRootTurns, 1);
+  assert.deepEqual(
+    buildAgentStatuses(undefined, undefined, scoped).map((status) => [status.id, status.state]),
+    [
+      ['/root', 'idle'],
+      ['/root/shanghai-json', 'completed'],
+      ['/root/beijing-json', 'active'],
+    ],
+  );
+});
+
+function makeActor(
+  actorPath: string,
+  taskName: string,
+  turnId?: string,
+  turnState?: 'running' | 'completed',
+): AgentActorTreeSnapshotT['actors'][number] {
+  const isRoot = actorPath === '/root';
+  return {
+    path: actorPath,
+    taskName,
+    ...(isRoot ? {} : { parentPath: '/root' }),
+    kind: 'native',
+    state: turnState === 'running' ? 'running' : 'idle',
+    ...(turnState === 'running' && turnId ? { currentTurnId: turnId } : {}),
+    createdAt: '2026-07-30T00:00:00.000Z',
+    updatedAt: '2026-07-30T00:00:01.000Z',
+    revision: 1,
+    ...(turnId && turnState
+      ? {
+          latestTurn: {
+            turnId,
+            state: turnState,
+            summary: turnState,
+            summaryTruncated: false,
+            recentActivity: [],
+          },
+        }
+      : {}),
+  };
+}
+
+test('root and child display their own runtime limits and expose exhaustion', () => {
+  const actor = {
+    path: '/root/child',
+    taskName: 'child',
+    kind: 'native' as const,
+    state: 'idle' as const,
+    createdAt: 'now',
+    updatedAt: 'now',
+    revision: 1,
+    latestTurn: {
+      turnId: 't1',
+      state: 'failed' as const,
+      summary: 'partial output',
+      summaryTruncated: false,
+      iteration: { current: 200, max: 200 },
+      terminationReason: 'iteration_limit' as const,
+      recentActivity: [],
+    },
+  };
+  const snapshot = {
+    runtimeId: 'rt',
+    sessionId: 's',
+    rootPath: '/root' as const,
+    revision: 1,
+    eventCursor: 1,
+    activeNonRootTurns: 0,
+    maxConcurrentThreads: 4,
+    actors: [{ ...actor, path: '/root', latestTurn: undefined }, actor],
+  };
+  const agents = buildAgentStatuses(undefined, undefined, snapshot, { current: 17, max: 500 });
+  assert.match(agents[0]!.latest!, new RegExp('17/500'));
+  assert.match(agents[1]!.latest!, new RegExp('200/200'));
+  assert.equal(agents[1]!.terminationReason, 'iteration_limit');
+  assert.equal(agents[1]!.state, 'error');
+  const unbounded = buildAgentStatuses(undefined, undefined, snapshot, { current: 18, max: 0 });
+  assert.match(unbounded[0]!.latest!, /18/);
+  assert.doesNotMatch(unbounded[0]!.latest!, new RegExp('18/0'));
+});

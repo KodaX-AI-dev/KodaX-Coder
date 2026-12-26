@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KodaX Coder</title>
+    <style>
+      :root {
+        --boot-bg: #f7f7f8;
+      }
+
+      html.dark {
+        --boot-bg: #18181b;
+      }
+
+      html,
+      body,
+      #root {
+        min-height: 100%;
+      }
+
+      body {
+        margin: 0;
+        background: var(--boot-bg);
+      }
+    </style>
+    <script>
+      // 提前根据 localStorage 同步加 'dark' class，避免 React 挂载前的 light flash。
+      // 默认 dark — 与 alpha.1 之前版本一致。
+      (function () {
+        try {
+          var t = localStorage.getItem('kodax-space.theme') || 'dark';
+          var effective = t;
+          if (t === 'system' && window.matchMedia) {
+            effective = window.matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark'
+              : 'light';
+          }
+          if (effective === 'dark') document.documentElement.classList.add('dark');
+        } catch (e) {
+          document.documentElement.classList.add('dark');
+        }
+        // F060 视觉质量档：挂载前同步 q-* class，避免玻璃/aurora 闪烁。默认 balanced。
+        try {
+          var q = localStorage.getItem('kodax-space.visualQuality');
+          if (q !== 'minimal' && q !== 'balanced' && q !== 'full') q = 'balanced';
+          document.documentElement.classList.add('q-' + q);
+        } catch (e) {
+          document.documentElement.classList.add('q-balanced');
+        }
+      })();
+    </script>
+  </head>
+  <body class="bg-surface text-fg-primary">
+    <div id="root"></div>
+    <script type="module" src="/renderer/src/main.tsx"></script>
+  </body>
+</html>

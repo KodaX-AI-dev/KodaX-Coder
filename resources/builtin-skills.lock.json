@@ -1,0 +1,762 @@
+{
+  "schemaVersion": 1,
+  "sourcesSha256": "2ed2a7068f0b1777bb191eecc96f4c080aedbbfe4e3666525fce2de94752bbf2",
+  "skills": [
+    {
+      "name": "frontend-slides",
+      "repository": "https://github.com/zarazhangrui/frontend-slides.git",
+      "revision": "9906a34d640d2111f724544cbc50f7f130569ae1",
+      "patches": [
+        {
+          "path": "builtin-skill-patches/frontend-slides-space-adaptation.patch",
+          "sha256": "cfecb74ada260be15ed459f87b4f6e6bcd95f5c9556b60a2ef61b75b09108c1e"
+        }
+      ],
+      "files": [
+        {
+          "path": "animation-patterns.md",
+          "bytes": 4030,
+          "sha256": "1b7b7409893b68c09effb04f20a4603a5168e4956d76c3999c2ba8f86c4bbc8f"
+        },
+        {
+          "path": "bold-template-pack/deck-stage.js",
+          "bytes": 22748,
+          "sha256": "ad1c016a6256c979c896241e2d890083f79c1624728b82b9800a2b17d87778b6"
+        },
+        {
+          "path": "bold-template-pack/README.md",
+          "bytes": 3308,
+          "sha256": "cd4ad5e87dba9f8cb0d794f449491b3028c7c8e69bfe22f44d964627536e2d40"
+        },
+        {
+          "path": "bold-template-pack/selection-index.json",
+          "bytes": 39202,
+          "sha256": "0a60514a41af2be821f833025efdbf22ba7e3106d59f4aa76a0510341f37b504"
+        },
+        {
+          "path": "bold-template-pack/templates/8-bit-orbit/design.md",
+          "bytes": 44709,
+          "sha256": "bc574b5b0f6c0c426787eb7fffbb121ce4afdb649593ce2111a2f26ad3182d66"
+        },
+        {
+          "path": "bold-template-pack/templates/8-bit-orbit/preview.md",
+          "bytes": 4725,
+          "sha256": "1730889b6d7142f49ca92826f2df6ce52c6cf51c9baa8c3fc09e7e01ab17eea0"
+        },
+        {
+          "path": "bold-template-pack/templates/biennale-yellow/design.md",
+          "bytes": 46994,
+          "sha256": "091a7643aa2e950f51f171cf70ed3e979f7db7e01d5a6465fd85a842a96cbbd6"
+        },
+        {
+          "path": "bold-template-pack/templates/biennale-yellow/preview.md",
+          "bytes": 4544,
+          "sha256": "2d23d37cd8d827d02e4184e3e0f5fcd7a8ad89db462d00ae85144b8e2cc616e3"
+        },
+        {
+          "path": "bold-template-pack/templates/block-frame/design.md",
+          "bytes": 46460,
+          "sha256": "3c79748fa97a2a39bd38261ad58e941be29a531d9d5fa93c6b615f75647136ef"
+        },
+        {
+          "path": "bold-template-pack/templates/block-frame/preview.md",
+          "bytes": 4519,
+          "sha256": "a37e4662f7325c409a9ce83dbaab8db0bce5d55f7d31ac9f11a56acb496f8dbb"
+        },
+        {
+          "path": "bold-template-pack/templates/blue-professional/design.md",
+          "bytes": 51608,
+          "sha256": "595166d0c7c3356fff2e4ff997252fa5dc582c33ed8c7e7ad0d41b2a8043562f"
+        },
+        {
+          "path": "bold-template-pack/templates/blue-professional/preview.md",
+          "bytes": 4724,
+          "sha256": "36383d4516ef253bf952e2ebe984c83ea1bc51536bb1417a0285dec7a3e3ad9a"
+        },
+        {
+          "path": "bold-template-pack/templates/bold-poster/design.md",
+          "bytes": 54588,
+          "sha256": "59fee0dd77d49ddb237573fa8f6fc55f79eeaa5272d17693b5db49fa2d735d3b"
+        },
+        {
+          "path": "bold-template-pack/templates/bold-poster/preview.md",
+          "bytes": 4806,
+          "sha256": "35c37828d6298447689d89c0f99e5aeba668e2c816fb36e75159b10c8dfc3e14"
+        },
+        {
+          "path": "bold-template-pack/templates/broadside/design.md",
+          "bytes": 39004,
+          "sha256": "9685189216c91a1cd567a4bb7072dfd66bef6674004d21e3e7b89de7cc8ff98a"
+        },
+        {
+          "path": "bold-template-pack/templates/broadside/preview.md",
+          "bytes": 4296,
+          "sha256": "5bb7ab8e263c035868e077852da55c5d117e47cef621e8c356926f9649b4a435"
+        },
+        {
+          "path": "bold-template-pack/templates/capsule/design.md",
+          "bytes": 40414,
+          "sha256": "3fdf3872695d630fac7f3a57fc9bc66d4329d589db264a72b87097a8e5e09dd5"
+        },
+        {
+          "path": "bold-template-pack/templates/capsule/preview.md",
+          "bytes": 4384,
+          "sha256": "94638f4ff1065c079516215736768a93b8842ff78db76e3e6286ccf5aa215aad"
+        },
+        {
+          "path": "bold-template-pack/templates/cartesian/design.md",
+          "bytes": 37122,
+          "sha256": "7f385393c5f8eddc31647c230ba2d3ae93fe349758a709cedeb42e73ba4099ba"
+        },
+        {
+          "path": "bold-template-pack/templates/cartesian/preview.md",
+          "bytes": 4443,
+          "sha256": "163f8c1012b54cc97417320c1c1756e4dd2a97b0b71280411e512ebce01ec12f"
+        },
+        {
+          "path": "bold-template-pack/templates/cobalt-grid/design.md",
+          "bytes": 43281,
+          "sha256": "c029cdf0fe1c62e0c1b63da9f14b8116bc8952028d365964a6f0ddb2e15c296a"
+        },
+        {
+          "path": "bold-template-pack/templates/cobalt-grid/preview.md",
+          "bytes": 4341,
+          "sha256": "2894c2d60953e3a4f077a8cd8ba02d068ea40ab0efe4d91059ccb483ea1ec325"
+        },
+        {
+          "path": "bold-template-pack/templates/coral/design.md",
+          "bytes": 44750,
+          "sha256": "3a857af03c0a395f8a3a96d43472be7867eaac3537d071079ce67d9719b30f5e"
+        },
+        {
+          "path": "bold-template-pack/templates/coral/preview.md",
+          "bytes": 4515,
+          "sha256": "b3c9b0d994c27621eeb9cc53d134940be2eeb304cb55581e3e0d0be1c14576f1"
+        },
+        {
+          "path": "bold-template-pack/templates/creative-mode/design.md",
+          "bytes": 29521,
+          "sha256": "28dac7b32480da018f19c86bcf9e2fa0cbf370e28da6c8497ad37a1262ec7cde"
+        },
+        {
+          "path": "bold-template-pack/templates/creative-mode/preview.md",
+          "bytes": 4493,
+          "sha256": "b8f149b7c8690188f20945a1b5aa9bc0b4c9857b51214def2b79b509ec53502a"
+        },
+        {
+          "path": "bold-template-pack/templates/daisy-days/design.md",
+          "bytes": 39796,
+          "sha256": "10e88df9734be7bcb42d5861d2a7c4be9dea67881c2b38f3ceb20d22e0a629c6"
+        },
+        {
+          "path": "bold-template-pack/templates/daisy-days/preview.md",
+          "bytes": 4638,
+          "sha256": "423d1f7b419028fdfd4a220ee81ef4e611c565b19792f9f95b2862024248248a"
+        },
+        {
+          "path": "bold-template-pack/templates/editorial-forest/design.md",
+          "bytes": 39488,
+          "sha256": "faec062e3685cea2dc88b2913ac59aeb0a1d81ffed4e6f654b6f6bab7264d38d"
+        },
+        {
+          "path": "bold-template-pack/templates/editorial-forest/preview.md",
+          "bytes": 4558,
+          "sha256": "244f1eaa5065788c75d875de05b48985070a204d04fb6612c8beac34001998e2"
+        },
+        {
+          "path": "bold-template-pack/templates/editorial-tri-tone/design.md",
+          "bytes": 33424,
+          "sha256": "e950d0843f37a17a76d7f9d5724600182e525424b19d000f5ceae9a23abe6f91"
+        },
+        {
+          "path": "bold-template-pack/templates/editorial-tri-tone/preview.md",
+          "bytes": 4757,
+          "sha256": "6748839ebbdc5c900c568f13a7e8c33ed07721a09b007eb4eefbfc8c0fe9f5ef"
+        },
+        {
+          "path": "bold-template-pack/templates/emerald-editorial/design.md",
+          "bytes": 45075,
+          "sha256": "4765015e4b9b6628fb9201a1700bc5aba028e4711629c2d35a1434cbce5a5a64"
+        },
+        {
+          "path": "bold-template-pack/templates/emerald-editorial/preview.md",
+          "bytes": 4594,
+          "sha256": "5fbf8e7de29f0650e82e91ad549956ba724450fcea0ca06659636e2c552a8c24"
+        },
+        {
+          "path": "bold-template-pack/templates/grove/design.md",
+          "bytes": 45544,
+          "sha256": "17ef6810470af7fafacb99e5411312ce1b80d7b4bcf96f93832c50636d21919f"
+        },
+        {
+          "path": "bold-template-pack/templates/grove/preview.md",
+          "bytes": 4899,
+          "sha256": "8de5f0de1d83dd90c7ba6f4e224db335e80fffeb435f5eeebea39a7b4bb2d1f1"
+        },
+        {
+          "path": "bold-template-pack/templates/long-table/design.md",
+          "bytes": 48984,
+          "sha256": "7ded64d5a1b14af09db5f34ba9cf369df9350294ce76c53ac41997efc2020aa0"
+        },
+        {
+          "path": "bold-template-pack/templates/long-table/preview.md",
+          "bytes": 5226,
+          "sha256": "170e3c48453b09354f92bc4d16135bdce829e5c7d39256295b88dfdfa64cd066"
+        },
+        {
+          "path": "bold-template-pack/templates/mat/design.md",
+          "bytes": 38870,
+          "sha256": "f4e49cb42e66ec0e2690843531822e5deba32fb55b2d505661b3b50292a67333"
+        },
+        {
+          "path": "bold-template-pack/templates/mat/preview.md",
+          "bytes": 4724,
+          "sha256": "ea0d5b9d1c3350759072a785bcfd1164911b871d8a8778a7dbe16739446e2599"
+        },
+        {
+          "path": "bold-template-pack/templates/monochrome/design.md",
+          "bytes": 36066,
+          "sha256": "0e24af25fff9b4b94f1dcafca04f009430efcf76a2ed405b6dae79e99f0c987d"
+        },
+        {
+          "path": "bold-template-pack/templates/monochrome/preview.md",
+          "bytes": 4456,
+          "sha256": "9ae255b11f13b496c238febec2a55b5b478e31119e0361d62c54886aa49fdfed"
+        },
+        {
+          "path": "bold-template-pack/templates/neo-grid-bold/design.md",
+          "bytes": 39252,
+          "sha256": "7cdaa5a230f123e6a0c4f10a15f5dabd418108930489b224ffe6e281956d242a"
+        },
+        {
+          "path": "bold-template-pack/templates/neo-grid-bold/preview.md",
+          "bytes": 4430,
+          "sha256": "d9420683af6d52da513a4c398ced09f5933ae8596671821cf99ba8c69fda3019"
+        },
+        {
+          "path": "bold-template-pack/templates/peoples-platform/design.md",
+          "bytes": 38908,
+          "sha256": "8926de8264a3b95d83eb0334d6063bf61271308e971617193541abbf50a88c43"
+        },
+        {
+          "path": "bold-template-pack/templates/peoples-platform/preview.md",
+          "bytes": 4653,
+          "sha256": "1faace4b67e1904435a206fde7cf253754bba2542208ae9962e3360e1617157d"
+        },
+        {
+          "path": "bold-template-pack/templates/pin-and-paper/design.md",
+          "bytes": 43220,
+          "sha256": "3b68301860d910bf07a842a8658e71e0e01742d76f18689a4c5505605e66d7ed"
+        },
+        {
+          "path": "bold-template-pack/templates/pin-and-paper/preview.md",
+          "bytes": 4753,
+          "sha256": "2812cd79ce8bc15b920d9fe21850857215b2363ed25a1de0a54fd0bb3d822fdc"
+        },
+        {
+          "path": "bold-template-pack/templates/pink-script/design.md",
+          "bytes": 45749,
+          "sha256": "b4033ca857a55ca1d3b46d65267a7d1b137f243c704419c4e8704c400574200c"
+        },
+        {
+          "path": "bold-template-pack/templates/pink-script/preview.md",
+          "bytes": 4799,
+          "sha256": "ee0d8bc0f654c8b95fc29680c2b622722fad38b315b5c66218b70106193e456b"
+        },
+        {
+          "path": "bold-template-pack/templates/playful/design.md",
+          "bytes": 37271,
+          "sha256": "fae0cc9e05db960667be51043926e3a25a4e415e8d58ffd8caee0545b7fd32c3"
+        },
+        {
+          "path": "bold-template-pack/templates/playful/preview.md",
+          "bytes": 4285,
+          "sha256": "6f297acf7e5d8e1663ef968c0e9875e5e19b7fa848d9ccbab22d14e9511c881e"
+        },
+        {
+          "path": "bold-template-pack/templates/raw-grid/design.md",
+          "bytes": 34859,
+          "sha256": "a0d1d7141c2e2906b10371ae8794c1ea3ad88ab982c8a95e59246b200ed61799"
+        },
+        {
+          "path": "bold-template-pack/templates/raw-grid/preview.md",
+          "bytes": 4544,
+          "sha256": "0ce50491490c24dea29d6049db850f7c1bda6ebc6aeb72bc563fe9264765b8db"
+        },
+        {
+          "path": "bold-template-pack/templates/retro-windows/design.md",
+          "bytes": 46270,
+          "sha256": "379fe22b2332ae39d313314d1bc8784e562df197f019703896fd153e9a9734aa"
+        },
+        {
+          "path": "bold-template-pack/templates/retro-windows/preview.md",
+          "bytes": 4717,
+          "sha256": "f4d9754e70fb17337f474723ad1bd91bdc2217464ad48c2e9c4011589643a0cf"
+        },
+        {
+          "path": "bold-template-pack/templates/retro-zine/design.md",
+          "bytes": 44004,
+          "sha256": "39e5ce286d4aba5e0120b8b92d120540e43c071e4c97ae8334842866b12a7982"
+        },
+        {
+          "path": "bold-template-pack/templates/retro-zine/preview.md",
+          "bytes": 4598,
+          "sha256": "c7fc560496942399abf77c46c2ba226db39bbb0fb52524d942372e9d4f5b7518"
+        },
+        {
+          "path": "bold-template-pack/templates/sakura-chroma/design.md",
+          "bytes": 49716,
+          "sha256": "678f1ca11bfb31794a751f47ee4712a07a1b383489b9366e5336d83cbdcdef07"
+        },
+        {
+          "path": "bold-template-pack/templates/sakura-chroma/preview.md",
+          "bytes": 4930,
+          "sha256": "0f0a07142586449e16c799205291db7e210e499bb70082310bd72b0de659e7e6"
+        },
+        {
+          "path": "bold-template-pack/templates/scatterbrain/design.md",
+          "bytes": 45167,
+          "sha256": "7127075e1f15fa6ed8c2d0f8f79b6176a33b8e4428214fefdba5cd77c2ccf7cc"
+        },
+        {
+          "path": "bold-template-pack/templates/scatterbrain/preview.md",
+          "bytes": 4878,
+          "sha256": "adc35bdbd117188534394a1e030d9344315ae18c71a57b76b5a2f7f462b4f64b"
+        },
+        {
+          "path": "bold-template-pack/templates/signal/design.md",
+          "bytes": 39469,
+          "sha256": "8734d989e2c315398a341b23f02eacc10e30158018c4e0aafb161ddfe422b7f5"
+        },
+        {
+          "path": "bold-template-pack/templates/signal/preview.md",
+          "bytes": 4801,
+          "sha256": "4da8d49501aebba28081acb41853ff06b9267039e839e9d62cd992bbd96fc950"
+        },
+        {
+          "path": "bold-template-pack/templates/soft-editorial/design.md",
+          "bytes": 44593,
+          "sha256": "7c75a06d39d66e2b6ae2e4421237145c2fc06024cfd7574e2ba660be5fd5455b"
+        },
+        {
+          "path": "bold-template-pack/templates/soft-editorial/preview.md",
+          "bytes": 4901,
+          "sha256": "fbc1bbf90cc808c135e342f9bd56c7c90c1d2b1dfc42834e4eb1b6fb17331e01"
+        },
+        {
+          "path": "bold-template-pack/templates/stencil-tablet/design.md",
+          "bytes": 46537,
+          "sha256": "772e0d440002b632efa8792e2fc24c13a7677e3694e888c1459e3a264eb492ae"
+        },
+        {
+          "path": "bold-template-pack/templates/stencil-tablet/preview.md",
+          "bytes": 4852,
+          "sha256": "f69e153924e18f4f5570fbfdd6e418749b1495947c25fe8a0b890ee33c84f7b7"
+        },
+        {
+          "path": "bold-template-pack/templates/studio/design.md",
+          "bytes": 39487,
+          "sha256": "257d7b1f546149a3fec14f0b44bed6cb6617eb128a530dd93c4b36b6fee21fe9"
+        },
+        {
+          "path": "bold-template-pack/templates/studio/preview.md",
+          "bytes": 4754,
+          "sha256": "d6e27112f165bb9fcd6e38652326b1b155c37bc375054fe756509d84c61a0a52"
+        },
+        {
+          "path": "bold-template-pack/templates/vellum/design.md",
+          "bytes": 44168,
+          "sha256": "2cb53b82f4c832a04921e384741891110a42084854d91d8da367b6074157f718"
+        },
+        {
+          "path": "bold-template-pack/templates/vellum/preview.md",
+          "bytes": 4705,
+          "sha256": "c5c1d2f24a4c6cb30bff7b55f9a49b7d841100ff396bae7d2ed4a27ea07da809"
+        },
+        {
+          "path": "html-template.md",
+          "bytes": 11460,
+          "sha256": "893ab49200ed5c3186d3b031333f5b61916b179dad2dafd5572ff8f66cd0b91a"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1067,
+          "sha256": "62928eb197fe4662d1efc3af0735b3ba5df3c0308badd9a2baf2b619009f5366"
+        },
+        {
+          "path": "scripts/deploy.sh",
+          "bytes": 8077,
+          "sha256": "74a1103519a61f90bf3912ee2eda81c77be0b944700d213e7fc08506bd8745f1"
+        },
+        {
+          "path": "scripts/export-pdf.sh",
+          "bytes": 13615,
+          "sha256": "16336202904f677bb988e784a3e1d5098ff09381733b63047c3a688d6a1989b4"
+        },
+        {
+          "path": "scripts/extract-pptx.py",
+          "bytes": 2917,
+          "sha256": "4f5e7603c99b8b53e20c5b2a65abdf5edf9422b4c490dca9f2b872a752c17d2a"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 3686,
+          "sha256": "0b0af9284ca7bd25f056d0a08ca8f31ffe041164c6c00a1ba3ba07d3a6ffe0d4"
+        },
+        {
+          "path": "STYLE_PRESETS.md",
+          "bytes": 8201,
+          "sha256": "b0093ae6f9c295e561c7d4a9ddf69d0edfd2810b1721ba1c2022a1ad9681c82c"
+        },
+        {
+          "path": "viewport-base.css",
+          "bytes": 2742,
+          "sha256": "7424eb3fca809d85eedb3019a7b5bff571dc553c7b73b02120d068e12b2a6a03"
+        }
+      ]
+    },
+    {
+      "name": "partner-product-management",
+      "sourcePath": "first-party-skills/partner-product-management",
+      "revision": "first-party:ff31ee1ad2a6e10234394cf6c6dc030a6dacd664a812f5df1b5fd43d6b58c088",
+      "patches": [],
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 2485,
+          "sha256": "9af413a6cfe4f774b9115092f55b4109599d362cf30fdeb8e444ce8420388b52"
+        }
+      ]
+    },
+    {
+      "name": "partner-deep-research",
+      "sourcePath": "first-party-skills/partner-deep-research",
+      "revision": "first-party:83585fb5f312d31348631d5ea3615a9b2655f827302e78e038e37db74a296024",
+      "patches": [],
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 2545,
+          "sha256": "71d0d400502efcfd14bd03b678eb0b63df128c4d9046446abd9f4b6b730b8db6"
+        }
+      ]
+    },
+    {
+      "name": "copywriting",
+      "repository": "https://github.com/coreyhaines31/marketingskills.git",
+      "revision": "17772c7a80b7b8c7a47af30f648374cd8bd8adc5",
+      "patches": [
+        {
+          "path": "builtin-skill-patches/copywriting-space-adaptation.patch",
+          "sha256": "1220c9ac2e4fbc482ae44ec06377f851a600b88d0ba13606a0aaa4712b6397bf"
+        }
+      ],
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1069,
+          "sha256": "b70d71e24e40fce5da8f4b6f9cd862096a048e433db7f3c8cac5e348e6d34591"
+        },
+        {
+          "path": "references/ai-tells.md",
+          "bytes": 20804,
+          "sha256": "b98c3a19b3a75c714d69e80a0076e4c07244b0e833c2ce81ff2631224fb7f7b2"
+        },
+        {
+          "path": "references/copy-frameworks.md",
+          "bytes": 14352,
+          "sha256": "352122944bf9e891ceb0e003adce41591d111e9d97057700626249919dfe430d"
+        },
+        {
+          "path": "references/natural-transitions.md",
+          "bytes": 5561,
+          "sha256": "9bd61b0de5be2c4de4ce130c68236b4f290b12737823827a458bb2b4c8584683"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 2738,
+          "sha256": "7a9305ed474a231e0ec740bd891a9d75771deaf313b3f4409363cff56b49b874"
+        }
+      ]
+    },
+    {
+      "name": "customer-research",
+      "repository": "https://github.com/coreyhaines31/marketingskills.git",
+      "revision": "17772c7a80b7b8c7a47af30f648374cd8bd8adc5",
+      "patches": [
+        {
+          "path": "builtin-skill-patches/customer-research-space-adaptation.patch",
+          "sha256": "d6d28e62b31aa50b3785ed65b6f671f563eab51f15681589b86e194004d29d75"
+        }
+      ],
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 1069,
+          "sha256": "b70d71e24e40fce5da8f4b6f9cd862096a048e433db7f3c8cac5e348e6d34591"
+        },
+        {
+          "path": "references/interviews-and-surveys.md",
+          "bytes": 8640,
+          "sha256": "56adecdc40af1242464937100349fc1a161627394909551720494bc5ee537076"
+        },
+        {
+          "path": "references/source-guides.md",
+          "bytes": 16240,
+          "sha256": "7490a8d04f209d4c8c987530e79d0883a6b42027b86a920fc751cf8ea9904892"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 2400,
+          "sha256": "aa3729fbafaa3596ab601135447d8e9b2fc1367bfbec787666aa7003f800bdd6"
+        }
+      ]
+    },
+    {
+      "name": "partner-project-management",
+      "sourcePath": "first-party-skills/partner-project-management",
+      "revision": "first-party:273d3d3296c3cbcdca0c885a42054f44d8ff51ae9c9b47b1e83b007124806293",
+      "patches": [],
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 1807,
+          "sha256": "6e75da51bd3359f83a641ad798848fc8da9a91f7f093af2d7f0d3ea14f1f71c4"
+        }
+      ]
+    },
+    {
+      "name": "partner-data-analysis",
+      "sourcePath": "first-party-skills/partner-data-analysis",
+      "revision": "first-party:c700d50302f20cf7c95b7e80f81a0ae26a5cd731821aa89e7eba8dbd79d9f2f9",
+      "patches": [],
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 1740,
+          "sha256": "4b3b05ac98194a065bf951e46b6036a4024c820f13dd8f97a904302679306a4e"
+        }
+      ]
+    },
+    {
+      "name": "partner-meeting-minutes",
+      "sourcePath": "first-party-skills/partner-meeting-minutes",
+      "revision": "first-party:d28d4698d2486f83280b547393cd5f1cd1fbf74b1ac8d59585d76f9fef187ca1",
+      "patches": [],
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 1805,
+          "sha256": "7aea5e369e72a3b31689b6549a973b17664452543905d1f3cea0eff9c406f99a"
+        }
+      ]
+    },
+    {
+      "name": "partner-business-communication",
+      "sourcePath": "first-party-skills/partner-business-communication",
+      "revision": "first-party:9299d8838ac2bcf078b352c468bbf7d260f59f7b48523401b565ccfa65405fdb",
+      "patches": [],
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 1662,
+          "sha256": "14db85f6c6078e7ae2476d539b92c83b0d81e7248839b30019093eb049f10d47"
+        }
+      ]
+    },
+    {
+      "name": "process-doc",
+      "repository": "https://github.com/anthropics/knowledge-work-plugins.git",
+      "revision": "1f517b9de47e827c80cd933ed364e16838072239",
+      "patches": [
+        {
+          "path": "builtin-skill-patches/process-doc-space-adaptation.patch",
+          "sha256": "aeded7b9d1690511976ee9b15b3253db8737b9b27c0fab765cc82b315def0d36"
+        }
+      ],
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 11607,
+          "sha256": "a6946284993aeec75c7d75906064b66210c46051e562077efb30eb6dcfe72e26"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 3964,
+          "sha256": "4a67e069bad3e30657a567a081bbf4c0eba3b989aa21b00efeabe06622f9e6df"
+        }
+      ]
+    },
+    {
+      "name": "draft-response",
+      "repository": "https://github.com/anthropics/knowledge-work-plugins.git",
+      "revision": "1f517b9de47e827c80cd933ed364e16838072239",
+      "patches": [
+        {
+          "path": "builtin-skill-patches/draft-response-space-adaptation.patch",
+          "sha256": "30e3c80ce763640285a448a2675a0d0d70267e5924d29902dcf3b608335ce62d"
+        }
+      ],
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 1801,
+          "sha256": "70ce86da15bbb4111bcc3cbff17d18ce850d5d3b8a2bca6bfcc79413f7ee87e4"
+        }
+      ]
+    },
+    {
+      "name": "knowledge-synthesis",
+      "repository": "https://github.com/anthropics/knowledge-work-plugins.git",
+      "revision": "1f517b9de47e827c80cd933ed364e16838072239",
+      "patches": [
+        {
+          "path": "builtin-skill-patches/knowledge-synthesis-space-adaptation.patch",
+          "sha256": "dd4357c75d39e5e0e5a637982acc0e3ab88c0e17eb2dafe0a1a9b5bcec786354"
+        }
+      ],
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 1680,
+          "sha256": "f48cbb5ac8d5a7ce261cd21c51f58765e8a03796433f3965b9cfde8a1c727843"
+        }
+      ]
+    },
+    {
+      "name": "status-report",
+      "repository": "https://github.com/anthropics/knowledge-work-plugins.git",
+      "revision": "1f517b9de47e827c80cd933ed364e16838072239",
+      "patches": [
+        {
+          "path": "builtin-skill-patches/status-report-space-adaptation.patch",
+          "sha256": "b091a3f9b1905f00526f17600eb22a8f4a27a8d6252aa358db3e53cab061c649"
+        }
+      ],
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 11607,
+          "sha256": "a6946284993aeec75c7d75906064b66210c46051e562077efb30eb6dcfe72e26"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 4275,
+          "sha256": "d9ecfce56871421191d0b5a6e024433d03456a91075171e158ff2f774a13a68b"
+        }
+      ]
+    },
+    {
+      "name": "call-prep",
+      "repository": "https://github.com/anthropics/knowledge-work-plugins.git",
+      "revision": "c75fda00ff0e41c8ee331ae312c8a07f1967653b",
+      "patches": [
+        {
+          "path": "builtin-skill-patches/call-prep-space-adaptation.patch",
+          "sha256": "4f820d54d0d113acacd1a30e0ab2f2d2c4cfe018dadde4b16a6f240e934f7caa"
+        }
+      ],
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 11607,
+          "sha256": "a6946284993aeec75c7d75906064b66210c46051e562077efb30eb6dcfe72e26"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 1847,
+          "sha256": "44ee2cb4912f17827dbaed3765f38930c336e6a267cf0241b32f0cbb655ec8ef"
+        }
+      ]
+    },
+    {
+      "name": "interview-prep",
+      "repository": "https://github.com/anthropics/knowledge-work-plugins.git",
+      "revision": "1f517b9de47e827c80cd933ed364e16838072239",
+      "patches": [
+        {
+          "path": "builtin-skill-patches/interview-prep-space-adaptation.patch",
+          "sha256": "0189a4204971647e9c72564ed11d311ca0892522ebf285af0882b8d9a32ac1dd"
+        }
+      ],
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 11607,
+          "sha256": "a6946284993aeec75c7d75906064b66210c46051e562077efb30eb6dcfe72e26"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 2733,
+          "sha256": "ce24c594f54a52aad67ee36e9528dc2c3b64d27d535e82826fc6da605b9d41a4"
+        }
+      ]
+    },
+    {
+      "name": "onboarding",
+      "repository": "https://github.com/anthropics/knowledge-work-plugins.git",
+      "revision": "1f517b9de47e827c80cd933ed364e16838072239",
+      "patches": [
+        {
+          "path": "builtin-skill-patches/onboarding-space-adaptation.patch",
+          "sha256": "858800b9ba3a039f470895813419983232dee3fa3276ac3db613d18d60986062"
+        }
+      ],
+      "files": [
+        {
+          "path": "LICENSE",
+          "bytes": 11607,
+          "sha256": "a6946284993aeec75c7d75906064b66210c46051e562077efb30eb6dcfe72e26"
+        },
+        {
+          "path": "SKILL.md",
+          "bytes": 4438,
+          "sha256": "d3cbe7c5347bfde4adc697d4a4c90ab1418c650ad4f44643cb71e838bdf80709"
+        }
+      ]
+    },
+    {
+      "name": "wiki",
+      "sourcePath": "first-party-skills/wiki",
+      "revision": "first-party:e6051751f65a382e87d2d963a76fddc367924874bad15b2866a449d7b6979cf6",
+      "patches": [],
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 7079,
+          "sha256": "548d658de4235019f865ef30ac87f533d8d3ec5ef470c6b42c410a5a9aff5fb8"
+        },
+        {
+          "path": "templates/dossier.md",
+          "bytes": 1358,
+          "sha256": "7bdc4683462fefb71ee5384d469a32de8c4f514c47747e3d941c870d340fb97c"
+        },
+        {
+          "path": "templates/general.md",
+          "bytes": 973,
+          "sha256": "5fa388973c4eb4d1aa86f13961aa7217252680f8c6450c234a1ce4ec5c3933c7"
+        },
+        {
+          "path": "templates/project.md",
+          "bytes": 949,
+          "sha256": "6ff8631406f178395725bf3156952025c5b03aedeeaab0b2fd8a02fb9bf54979"
+        },
+        {
+          "path": "templates/research.md",
+          "bytes": 956,
+          "sha256": "9856f84e218e90095ed62d4485f716d2f227ccdfd642fbce30e854266b90ac68"
+        }
+      ]
+    }
+  ]
+}
