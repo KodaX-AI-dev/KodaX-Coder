@@ -18,6 +18,7 @@ import {
   KEY_BACKSPACE_COMMAND,
   COMMAND_PRIORITY_HIGH,
   HISTORY_PUSH_TAG,
+  SKIP_DOM_SELECTION_TAG,
   CLEAR_HISTORY_COMMAND,
   type SerializedEditorState,
   type LexicalEditor,
@@ -103,13 +104,19 @@ function useExternalDraft(
       if (drafts.current.size > 20) drafts.current.delete(drafts.current.keys().next().value!);
     }
     const saved = drafts.current.get(value);
+    const focused = editor.getRootElement()?.contains(document.activeElement) ?? false;
     if (saved) {
-      const focused = editor.getRootElement()?.contains(document.activeElement) ?? false;
       editor.setEditorState(editor.parseEditorState(saved));
       // A saved state has no selection; without one the focused composer shows no caret and
       // typing lands at the start. Only place it when focused so a restore never steals focus.
       if (focused) editor.update(() => $getRoot().selectEnd(), { discrete: true });
-    } else editor.update(() => replaceDraft(value, snapshot.current.value), { discrete: true });
+    } else {
+      // Replacing a nonempty draft creates a selection. Do not move focus out of a dialog.
+      editor.update(() => replaceDraft(value, snapshot.current.value), {
+        discrete: true,
+        tag: focused ? undefined : SKIP_DOM_SELECTION_TAG,
+      });
+    }
     if (!value) editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
   }, [editor, value, snapshot]);
 }

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { readMainProcess } from './helpers/mainProcessRead.js';
 import { runIsolatedSdkProbe } from './sdk-runtime-probe.js';
 import {
   createLocalSdkProvider,
@@ -135,11 +136,13 @@ async function verifyHostContracts(space: Space, sessionId: string) {
     ]),
   );
   expect(facts.workModeLocked).toBe(true);
-  const executable = await space.app.evaluate(({ app }) => ({
-    packaged: app.isPackaged,
-    executable: process.execPath,
-    electron: process.versions.electron,
-  }));
+  const executable = await readMainProcess(space.app, () =>
+    space.app.evaluate(({ app }) => ({
+      packaged: app.isPackaged,
+      executable: process.execPath,
+      electron: process.versions.electron,
+    })),
+  );
   const evidence = test.info().outputPath('actual-beta3-host-contracts.json');
   await writeFile(evidence, JSON.stringify({ facts, executable }));
   await test.info().attach('actual-beta3-host-contracts.json', {

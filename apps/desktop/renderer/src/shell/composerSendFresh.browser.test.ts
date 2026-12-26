@@ -9,6 +9,9 @@ const fixture = `
 import React from 'react';import{createRoot}from'react-dom/client';
 import{BottomBar}from'./BottomBar.tsx';import{I18nProvider}from'../i18n/I18nProvider.tsx';
 import{useAppStore}from'../store/appStore.ts';
+import { requestInsert, requestInsertDraftTemplate } from './inputBridge.ts';
+window.addEventListener('test.insert', () => requestInsert('Review'));
+window.addEventListener('test.template', () => requestInsertDraftTemplate('Review'));
 window.executed=[];window.sent=[];
 const commands=[
  {name:'help',aliases:['h'],description:'Help',argsHint:'[command]',source:'builtin'},
@@ -103,25 +106,55 @@ async function openComposer(t: TestContext, discoveryMode: 'ready' | 'hold' | 'f
   return { page, editor, errors };
 }
 
+for (const action of [
+  'kodax-space.focus-textarea',
+  'test.insert',
+  'test.template',
+  'kodax-space.compose-prefill',
+]) {
+  test(
+    `${action} leaves typing in a newly opened command dialog`,
+    { skip: !browserAvailable },
+    async (t) => {
+      const { page, editor, errors } = await openComposer(t);
+      if (action === 'kodax-space.compose-prefill') await editor.fill('Existing draft');
+      await page.clock.install();
+      const focused = await editor.evaluate((element, type) => {
+        if (type !== 'kodax-space.focus-textarea') (element as HTMLElement).focus();
+        window.dispatchEvent(new CustomEvent(type, { detail: { text: 'Review' } }));
+        const received = document.activeElement === element;
+        const dialog = document.createElement('dialog');
+        dialog.append(document.createElement('input'));
+        document.body.append(dialog);
+        dialog.show();
+        dialog.querySelector('input')!.focus();
+        return received;
+      }, action);
+      assert.equal(focused, true);
+      await page.clock.fastForward(250);
+      await page.keyboard.type('org.example');
+      assert.equal(await page.locator('dialog input').inputValue(), 'org.example');
+      const expected = action === 'kodax-space.focus-textarea' ? '' : 'Review';
+      assert.equal(await page.getByTestId('composer-input').textContent(), expected);
+      assert.deepEqual(errors, []);
+    },
+  );
+}
+
 test(
-  'deferred composer focus leaves typing in a newly opened command dialog',
+  'an ordinary insert keeps the caret immediately after the inserted text',
   { skip: !browserAvailable },
   async (t) => {
     const { page, editor, errors } = await openComposer(t);
+    await editor.fill(' C');
+    await editor.press('Home');
+    await page.keyboard.type('A');
+    await page.waitForFunction(() => window.getSelection()?.anchorOffset === 1);
     await page.clock.install();
-    await page.evaluate(() => window.dispatchEvent(new Event('kodax-space.focus-textarea')));
-    assert.equal(await editor.evaluate((el) => document.activeElement === el), true);
-    await page.evaluate(() => {
-      const dialog = document.createElement('dialog');
-      dialog.append(document.createElement('input'));
-      document.body.append(dialog);
-      dialog.show();
-      dialog.querySelector('input')!.focus();
-    });
-    await page.keyboard.type('org.');
-    await page.clock.fastForward(250);
-    await page.keyboard.type('example');
-    assert.equal(await page.locator('dialog input').inputValue(), 'org.example');
+    await page.evaluate(() => window.dispatchEvent(new Event('test.insert')));
+    await page.clock.fastForward(100);
+    await page.keyboard.type('!');
+    assert.equal(await editor.textContent(), 'AReview! C');
     assert.deepEqual(errors, []);
   },
 );

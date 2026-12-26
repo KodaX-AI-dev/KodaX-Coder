@@ -545,6 +545,17 @@ function maybePrewarmRepoIntel(value: string, projectRoot: string | null): void 
     .catch(() => {});
 }
 
+// Apply the new caret after React commits, unless another control has taken focus.
+function deferComposerFocus(focus: () => void): () => void {
+  const origin = document.activeElement;
+  const restore = (): void => {
+    const active = document.activeElement;
+    if (active === origin || active === document.body) focus();
+  };
+  requestAnimationFrame(restore);
+  return restore;
+}
+
 export function BottomBar(): JSX.Element {
   const { t } = useI18n();
   const currentSessionId = useAppStore((s) => s.currentSessionId);
@@ -683,15 +694,9 @@ export function BottomBar(): JSX.Element {
   const skillActive = !!skill.draft && (!skill.draft.operationId || !!skill.draft.sending);
 
   function focusComposerSoon(): void {
-    // The composer may still be hidden while a Skill closes. Respect any later focus choice.
-    const origin = document.activeElement;
-    const focusNow = (): void => {
-      const active = document.activeElement;
-      if (active !== origin && active !== document.body) return;
-      textareaRef.current?.focus({ preventScroll: true });
-    };
+    // The composer may still be hidden while a Skill closes.
+    const focusNow = deferComposerFocus(() => textareaRef.current?.focus({ preventScroll: true }));
     focusNow();
-    requestAnimationFrame(focusNow);
     window.setTimeout(focusNow, 50);
     window.setTimeout(focusNow, 180);
   }
@@ -740,7 +745,7 @@ export function BottomBar(): JSX.Element {
       const end = ta.selectionEnd ?? value.length;
       setPrompt(value.slice(0, start) + text + value.slice(end));
       const newPos = start + text.length;
-      requestAnimationFrame(() => {
+      deferComposerFocus(() => {
         const live = textareaRef.current;
         if (!live) return;
         live.focus();
@@ -771,7 +776,7 @@ export function BottomBar(): JSX.Element {
       if (typeof detail?.text !== 'string') return;
       setPrompt(detail.text);
       const len = detail.text.length; // use the known length, not the (maybe-stale) DOM value
-      requestAnimationFrame(() => {
+      deferComposerFocus(() => {
         const ta = textareaRef.current;
         if (!ta) return;
         ta.focus();
@@ -795,7 +800,7 @@ export function BottomBar(): JSX.Element {
     const next = mergeRestoredDraft(promptRef.current, restored);
     setPrompt(next);
     draftRef.current = next;
-    requestAnimationFrame(() => {
+    deferComposerFocus(() => {
       const ta = textareaRef.current;
       if (!ta) return;
       ta.focus();
@@ -820,7 +825,7 @@ export function BottomBar(): JSX.Element {
         return;
       }
       setPrompt(result.nextValue);
-      requestAnimationFrame(() => {
+      deferComposerFocus(() => {
         const live = textareaRef.current;
         if (!live) return;
         live.focus();
@@ -1635,7 +1640,7 @@ export function BottomBar(): JSX.Element {
         truncationNote,
       ].join('\n');
       setPrompt(template);
-      requestAnimationFrame(() => textareaRef.current?.focus());
+      deferComposerFocus(() => textareaRef.current?.focus());
       return;
     }
 
@@ -2364,7 +2369,7 @@ export function BottomBar(): JSX.Element {
       return;
     }
     setPrompt(replacement.text);
-    requestAnimationFrame(() => {
+    deferComposerFocus(() => {
       const ta = textareaRef.current;
       if (ta) {
         ta.focus();
@@ -2527,7 +2532,7 @@ export function BottomBar(): JSX.Element {
         setHistoryIdx(nextIdx);
         setPrompt(nextPrompt);
         const nextCaret = direction === 'up' ? 0 : nextPrompt.length;
-        requestAnimationFrame(() => {
+        deferComposerFocus(() => {
           const live = textareaRef.current;
           if (!live) return;
           live.setSelectionRange(nextCaret, nextCaret);
