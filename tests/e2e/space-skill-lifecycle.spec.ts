@@ -9,7 +9,7 @@ import {
   seedSkillSessions,
   writeFinanceArchive,
 } from './skill-binding-fixture.js';
-import { prepareProfile, runs, watchSkillSocket } from './skill-sdk-fixture.js';
+import { prepareProfile, readSkillWire, runs, watchSkillSocket } from './skill-sdk-fixture.js';
 import {
   createLocalSdkProvider,
   registerFixtureProvider,
@@ -62,14 +62,14 @@ async function loseReceipt(space: SpaceInstance, sessionId: string, requests: st
   const { app, page } = space;
   await watchSkillSocket(app, sessionId, 'hold');
   await page.getByRole('button', { name: 'Send to Skill' }).click();
-  await expect.poll(() => app.evaluate(() => globalThis.skillWire.lost)).toBeTruthy();
+  await expect.poll(async () => (await readSkillWire(app)).lost).toBeTruthy();
   await expect.poll(() => requests, { timeout: 15_000 }).toHaveLength(1);
   await waitSdkIdle(space, sessionId);
   await app.evaluate(() => {
     globalThis.dropSkillReply();
   });
   await expect(page.getByText(/Acceptance unknown/)).toBeVisible();
-  const wire = await app.evaluate(() => globalThis.skillWire);
+  const wire = await readSkillWire(app);
   expect(wire.submits).toBe(1);
   return wire.lost!;
 }
@@ -109,7 +109,7 @@ test('F156: real Host and Space restart recover the original Skill receipt witho
     expect(restarted.pid).not.toBe(original.pid);
     expect(restarted.runtimeId).not.toBe(original.runtimeId);
     // A restored draft checks the replacement Host without a manual retry.
-    await expect.poll(() => space.app.evaluate(() => globalThis.skillWire.reads)).toEqual([id]);
+    await expect.poll(async () => (await readSkillWire(space.app)).reads).toEqual([id]);
     await expect(page.getByRole('textbox', { name: 'Skill parameters' })).toBeHidden();
     const receipt = await page.evaluate(
       (input) => window.kodaxSpace!.invoke('space.extensions.recoverSkill', input),
@@ -117,7 +117,7 @@ test('F156: real Host and Space restart recover the original Skill receipt witho
     );
     expect(receipt).toMatchObject({ ok: true, data: { state: 'accepted', runId } });
     expect(await runs(space, sessionId)).toEqual([{ id: runId, inputId: id }]);
-    expect(await space.app.evaluate(() => globalThis.skillWire.submits)).toBe(0);
+    expect((await readSkillWire(space.app)).submits).toBe(0);
     expect(provider.requests).toHaveLength(1);
   } finally {
     await provider.close();
@@ -154,7 +154,7 @@ test('F156: a deleted session still has its original Skill receipt after Host re
       sessionId,
     );
     expect(removed).toMatchObject({ ok: true, data: { deleted: true } });
-    expect(await space.app.evaluate(() => globalThis.skillWire.submits)).toBe(1);
+    expect((await readSkillWire(space.app)).submits).toBe(1);
     space = await restartWithSkillWatch(space, testId, sessionId);
     await waitForRuntimeReady(space);
     const restarted = await hostIdentity(space, { sessionId, id, runId });
@@ -172,7 +172,7 @@ test('F156: a deleted session still has its original Skill receipt after Host re
     );
     expect(result.text).toMatchObject({ ok: true, data: { allowed: false } });
     expect(result.receipt).toMatchObject({ ok: true, data: { state: 'accepted', runId } });
-    const wire = await space.app.evaluate(() => globalThis.skillWire);
+    const wire = await readSkillWire(space.app);
     expect(wire.reads).toContain(id);
     expect(wire.submits).toBe(0);
     expect(provider.requests).toHaveLength(1);
@@ -249,7 +249,7 @@ test('F156: checking a restored receipt while stale preserves one automatic read
     await expect(check).toBeHidden();
     await expect(button).toHaveAttribute('title', /Verified Skill/);
     await watchSkillSocket(app, scope.sessionId);
-    const reads = () => app.evaluate(() => globalThis.skillWire.reads);
+    const reads = async () => (await readSkillWire(app)).reads;
     await pushConnection(space, { stale: true });
     await expect(button).toHaveAttribute('title', /Skill check temporarily unavailable/);
     await page
@@ -319,11 +319,11 @@ test('F156: refreshing integration health on the same connection preserves a ver
     await expect(send).toBeEnabled();
     await watchSkillSocket(app, scope.sessionId);
     await pushConnection(space, { integrations: { state: 'healthy', domains: [] } });
-    await expect.poll(() => app.evaluate(() => globalThis.skillWire.resolves)).toBeGreaterThan(0);
+    await expect.poll(async () => (await readSkillWire(app)).resolves).toBeGreaterThan(0);
     await expect(button).toHaveAttribute('title', /Verified Skill/);
     await expect(text).toHaveValue('still editing');
     await expect(send).toBeEnabled();
-    expect(await app.evaluate(() => globalThis.skillWire.submits)).toBe(0);
+    expect((await readSkillWire(app)).submits).toBe(0);
     expect(provider.requests).toHaveLength(0);
   } finally {
     await provider.close();

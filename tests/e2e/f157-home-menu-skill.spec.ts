@@ -11,7 +11,7 @@ import {
   waitSdkIdle,
 } from './sdk-provider-fixture.js';
 import { runIsolatedSdkProbe } from './sdk-runtime-probe.js';
-import { prepareProfile, runs, watchSkillSocket, writeSkill } from './skill-sdk-fixture.js';
+import { prepareProfile, readSkillWire, runs, watchSkillSocket, writeSkill } from './skill-sdk-fixture.js';
 
 const V7_PACK_ID = 'org.example.finance-v7';
 const SKILL_PROVIDER = 'org.example.finance';
@@ -540,7 +540,7 @@ test('F157 T11: v7 home card Skill submission recovers original receipt across f
     await watchSkillSocket(space.app, createdSessionId, 'hold');
     await space.page.getByRole('button', { name: 'Send to Skill' }).click();
 
-    await expect.poll(() => space.app.evaluate(() => globalThis.skillWire.lost)).toBeTruthy();
+    await expect.poll(async () => (await readSkillWire(space.app)).lost).toBeTruthy();
     await expect.poll(() => provider.requests, { timeout: 15_000 }).toHaveLength(1);
     await waitSdkIdle(space, createdSessionId);
     await space.app.evaluate(() => {
@@ -548,7 +548,7 @@ test('F157 T11: v7 home card Skill submission recovers original receipt across f
     });
 
     await expect(space.page.getByText(/Acceptance unknown/)).toBeVisible();
-    const firstWire = await space.app.evaluate(() => globalThis.skillWire);
+    const firstWire = await readSkillWire(space.app);
     expect(firstWire.submits).toBe(1);
     const { id: operationId, runId } = firstWire.lost!;
     expect(provider.requests).toEqual([literalText]);
@@ -590,7 +590,7 @@ test('F157 T11: v7 home card Skill submission recovers original receipt across f
     // A resumed session starts its Host asynchronously. Wait for the desktop's own
     // receipt lookup before connecting the independent probe to its descriptor.
     await expect
-      .poll(() => space.app.evaluate(() => globalThis.skillWire.reads), { timeout: 15_000 })
+      .poll(async () => (await readSkillWire(space.app)).reads, { timeout: 15_000 })
       .toEqual([operationId]);
     const restartedHost = await readHostHandshakeAndIdentity(space, {
       sessionId: createdSessionId,
@@ -615,7 +615,7 @@ test('F157 T11: v7 home card Skill submission recovers original receipt across f
     );
     expect(recovered).toMatchObject({ ok: true, data: { state: 'accepted', runId } });
     expect(await runs(space, createdSessionId)).toEqual([{ id: runId, inputId: operationId }]);
-    expect(await space.app.evaluate(() => globalThis.skillWire.submits)).toBe(0);
+    expect((await readSkillWire(space.app)).submits).toBe(0);
     expect(provider.requests).toHaveLength(1);
   } finally {
     await provider.close();

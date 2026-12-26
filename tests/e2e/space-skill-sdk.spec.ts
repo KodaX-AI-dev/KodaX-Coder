@@ -10,7 +10,7 @@ import {
   waitSdkIdle,
 } from './sdk-provider-fixture.js';
 import { runIsolatedSdkProbe } from './sdk-runtime-probe.js';
-import { prepareProfile, runs, watchSkillSocket, writeSkill } from './skill-sdk-fixture.js';
+import { prepareProfile, readSkillWire, runs, watchSkillSocket, writeSkill } from './skill-sdk-fixture.js';
 
 async function withSkill(
   verify: (context: {
@@ -246,18 +246,18 @@ test('F156: reconnecting to the same real Host requires a fresh confirmation', a
         return result.ok && result.data.bindings[0]?.status.state;
       }, scope);
     await status();
-    expect(await app.evaluate(() => globalThis.skillWire.disconnected)).toBe(true);
+    expect((await readSkillWire(app)).disconnected).toBe(true);
     await expect.poll(readConnection).toMatchObject({ state: 'ready', runtimeId });
     await expect.poll(status).toBe('ready');
     const refused = await send();
     expect(refused).toMatchObject({ ok: true, data: { state: 'rejected', reason: 'stale' } });
-    expect(await app.evaluate(() => globalThis.skillWire.submits)).toBe(0);
+    expect((await readSkillWire(app)).submits).toBe(0);
     expect(await runs(space, sessionId)).toHaveLength(0);
     expect(provider.requests).toHaveLength(0);
     await page.getByRole('button', { name: 'Recheck Skill' }).click();
     await page.getByRole('button', { name: 'Send to Skill' }).click();
     await expect.poll(() => provider.requests).toHaveLength(1);
-    expect(await app.evaluate(() => globalThis.skillWire.submits)).toBe(1);
+    expect((await readSkillWire(app)).submits).toBe(1);
   });
 });
 
@@ -266,7 +266,7 @@ test('F156: real Host receipt survives disconnect without resending the submissi
     const { page, app } = space;
     await watchSkillSocket(app, sessionId, 'receipt');
     await page.getByRole('button', { name: 'Send to Skill' }).click();
-    const wire = () => app.evaluate(() => globalThis.skillWire);
+    const wire = () => readSkillWire(app);
     await expect.poll(async () => (await wire()).lost).toBeTruthy();
     await expect(page.getByText(/Acceptance unknown/)).toBeVisible();
     const { id, runId } = (await wire()).lost!;

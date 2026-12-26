@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { launchSpace, type SpaceInstance } from './fixtures.js';
+import { useContractProvider as attachContractProvider } from './sdk-contract-fixture.js';
 
 test.setTimeout(90_000);
 
@@ -20,15 +21,19 @@ async function launchArtifactSpace(
   testId: string,
 ): Promise<{ space: SpaceInstance; projectDir: string; sessionId: string }> {
   const space = await launchSpace(testId);
+  let provider: Awaited<ReturnType<typeof attachContractProvider>> | undefined;
   try {
+    provider = await attachContractProvider(space);
     const projectDir = path.join(space.testDataDir, 'artifact-html-project');
     await fs.mkdir(projectDir, { recursive: true });
-    await space.seedProject(projectDir);
     await space.page.evaluate(() => {
       localStorage.setItem('kodax-space.smartPopoutEnabled', '0');
     });
-    await space.page.reload();
-    await space.page.waitForLoadState('domcontentloaded');
+    await space.seedProject(projectDir);
+    await expect(space.page.getByTestId('model-effort-selector')).toHaveAttribute(
+      'title',
+      /space-e2e-model/,
+    );
     const composer = space.page.getByTestId('composer-input');
     await expect(composer).toBeEnabled({ timeout: 10_000 });
     await composer.fill('seed artifact runtime e2e session');
@@ -36,7 +41,7 @@ async function launchArtifactSpace(
     await expect(
       space.page
         .getByTestId('conversation-stream')
-        .getByText('seed artifact runtime e2e session')
+        .getByText('CONTRACT_DONE:seed artifact runtime e2e session')
         .first(),
     ).toBeVisible({ timeout: 10_000 });
     const readSessionId = () =>
@@ -65,6 +70,8 @@ async function launchArtifactSpace(
   } catch (error) {
     await space.close();
     throw error;
+  } finally {
+    await provider?.close();
   }
 }
 

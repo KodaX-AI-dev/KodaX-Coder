@@ -41,6 +41,10 @@ declare global {
   };
 }
 
+export function readSkillWire(app: ElectronApplication) {
+  return readMainProcess(app, () => app.evaluate(() => globalThis.skillWire));
+}
+
 // Keep the interceptor inside Electron so socket listeners and callbacks never cross Playwright.
 // Creating the handle installs nothing, so it may repeat when the inspector collects it.
 function receiptInterceptor(app: ElectronApplication, hold: boolean) {
