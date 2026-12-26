@@ -1,29 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ChevronRight, ShieldCheck, Sparkles, X } from 'lucide-react';
-import type {
-  SpaceExtensionCommandT,
-  SpaceExtensionProposalT,
-  SpaceExtensionSurfaceScopeT,
+import {
+  DESKTOP_SURFACE,
+  type SpaceExtensionProposalT,
+  type SpaceExtensionQuickActionContributionT,
 } from '@kodax-space/space-ipc-schema';
 import { useI18n } from '../../i18n/I18nProvider.js';
 import { useModalFocusTrap } from '../../lib/uiInteraction.js';
 import { pushToast } from '../../store/toastStore.js';
+import { matchesExtensionSurface } from './extensionCommands.js';
 import { ExtensionActionIcon } from './ExtensionQuickActionsBar.js';
 import { invokeExtensionHost } from './SpaceExtensionsProvider.js';
-
-function surfaceSummary(
-  surfaces: SpaceExtensionSurfaceScopeT | undefined,
-  t: ReturnType<typeof useI18n>['t'],
-): string {
-  const scopes = surfaces ?? ['code', 'partner'];
-  return scopes
-    .map((scope) =>
-      scope === 'code'
-        ? t('extensions.proposal.surfaceCode')
-        : t('extensions.proposal.surfacePartner'),
-    )
-    .join(' · ');
-}
 
 export interface SpaceExtensionProposalCardProps {
   readonly proposal: SpaceExtensionProposalT;
@@ -46,10 +33,20 @@ export function SpaceExtensionProposalCard({
   const cardRef = useRef<HTMLDivElement>(null);
   useModalFocusTrap({ active: true, containerRef: cardRef });
   const { manifest, inspection } = proposal;
-  const commandById = new Map<string, SpaceExtensionCommandT>(
-    manifest.commands.map((cmd) => [cmd.id, cmd]),
+  const commandById = new Map(
+    manifest.commands
+      .filter((command) => matchesExtensionSurface(command.surfaces, DESKTOP_SURFACE))
+      .map((command) => [command.id, command]),
   );
-  const { composerQuickActions, composerMenus, commandPalette } = manifest.contributes;
+  const visible = (entry: SpaceExtensionQuickActionContributionT): boolean =>
+    matchesExtensionSurface(entry.surfaces, DESKTOP_SURFACE) && commandById.has(entry.command);
+  const composerQuickActions = manifest.contributes.composerQuickActions.filter(visible);
+  const commandPalette = manifest.contributes.commandPalette.filter(visible);
+  const composerMenus = manifest.contributes.composerMenus.filter(
+    (menu) =>
+      matchesExtensionSurface(menu.surfaces, DESKTOP_SURFACE) &&
+      menu.commands.some((id) => commandById.has(id)),
+  );
   const replace = inspection.replace;
 
   return (
@@ -181,12 +178,7 @@ export function SpaceExtensionProposalCard({
                   key={menu.id}
                   className="rounded-lg border border-border-default bg-surface-2/60 p-2.5 text-xs"
                 >
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <span className="font-semibold text-fg-primary">{menu.title}</span>
-                    <span className="text-[11px] text-fg-muted">
-                      {surfaceSummary(menu.surfaces, t)}
-                    </span>
-                  </div>
+                  <div className="mb-1.5 font-semibold text-fg-primary">{menu.title}</div>
                   <div className="space-y-1">
                     {menu.commands.map((commandId) => {
                       const command = commandById.get(commandId);
@@ -253,9 +245,11 @@ export function SpaceExtensionProposalCard({
                     <span>{command.title}</span>
                     <code className="font-mono text-[11px] text-fg-muted">{command.id}</code>
                   </span>
-                  <span className="text-[11px] text-fg-muted">
-                    {surfaceSummary(command.surfaces, t)}
-                  </span>
+                  {!commandById.has(command.id) && (
+                    <span className="text-[11px] text-fg-muted">
+                      {t('extensions.proposal.otherApp')}
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] text-fg-muted">
                   {command.action.type === 'composer.prepareSkill'

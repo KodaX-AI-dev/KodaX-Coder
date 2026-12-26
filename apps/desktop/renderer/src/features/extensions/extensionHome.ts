@@ -1,4 +1,5 @@
 import {
+  DESKTOP_SURFACE,
   buildGroupOrderIndex,
   buildItemOrderIndex,
   extensionGroupRankKey,
@@ -326,6 +327,7 @@ export function projectHomeLayoutOptions(
       (entry.contributes.homeSections ?? []).map((sec) => [sec.id, sec] as const),
     );
     for (const layout of layouts) {
+      if (!matchesExtensionSurface(layout.surfaces, DESKTOP_SURFACE)) continue;
       const featuredSec = layout.featured ? sectionMap.get(layout.featured) : undefined;
       const brandImageDataUrl =
         layout.hero?.image && entry.brandImageDataUrl ? entry.brandImageDataUrl : undefined;

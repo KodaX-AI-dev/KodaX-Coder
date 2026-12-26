@@ -286,7 +286,8 @@ test('settings render homeLayouts summary, per-surface apply/reset controls, and
   // Zero-command v7 layout pack must NOT expose a dead Edit with AI button (proposals.ts supports v5/v6 only)
   assert.doesNotMatch(html, /data-testid="extension-edit-with-ai"/);
   // Per-layout preview & surface-scoped Apply buttons
-  assert.match(html, /data-testid="home-layout-preview-example\.brand-home-office-centered"/);
+  assert.doesNotMatch(html, /data-testid="home-layout-preview-example\.brand-home-office-centered"/);
+  assert.match(html, /data-testid="home-layout-preview-example\.brand-home-dev-compact"/);
   assert.doesNotMatch(html, /data-testid="home-layout-apply-partner-example\.brand-home-office-centered"/);
   assert.doesNotMatch(html, /data-testid="home-layout-apply-code-example\.brand-home-office-centered"/);
   assert.match(html, /data-testid="home-layout-apply-code-example\.brand-home-dev-compact"/);
@@ -351,7 +352,7 @@ test('settings render read-only applicationMenus group and command preview with 
               installedAt: 1,
               hasView: false,
               commandCount: 2,
-              applicationMenuCount: 1,
+              applicationMenuCount: 2,
               expertCount: 0,
               connectorCount: 0,
             },
@@ -386,9 +387,15 @@ test('settings render read-only applicationMenus group and command preview with 
                 commandPalette: [],
                 applicationMenus: [
                   {
+                    id: 'other-menu',
+                    title: 'Other app menu',
+                    surfaces: ['partner'],
+                    commands: ['follow-up'],
+                  },
+                  {
                     id: 'clients',
                     title: '客户管理',
-                    surfaces: ['partner'],
+                    surfaces: ['code'],
                     commands: ['follow-up', 'quote-skill'],
                   },
                 ],
@@ -408,6 +415,7 @@ test('settings render read-only applicationMenus group and command preview with 
   assert.match(html, /data-testid="extension-application-menus-preview"/);
   assert.match(html, /data-testid="extension-menu-preview-group-clients"/);
   assert.match(html, /客户管理/);
+  assert.doesNotMatch(html, /Other app menu/);
   assert.match(html, /客户跟进/);
   assert.match(html, /核对报价/);
   // Render the preview component directly and verify it contains ZERO interactive <button> elements (strictly read-only!)
@@ -443,7 +451,7 @@ test('settings render read-only applicationMenus group and command preview with 
           {
             id: 'clients',
             title: '客户管理',
-            surfaces: ['partner'],
+            surfaces: ['code'],
             commands: ['follow-up', 'quote-skill'],
           },
         ],

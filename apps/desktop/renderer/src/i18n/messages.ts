@@ -559,8 +559,7 @@ export const messages = {
     'extensions.proposal.inspectCommands': 'Inspect all command templates ({count})',
     'extensions.proposal.insertTextLabel': 'Inserts draft',
     'extensions.proposal.prepareSkillLabel': 'Prepares Skill: {provider} / {key}',
-    'extensions.proposal.surfaceCode': 'Coder',
-    'extensions.proposal.surfacePartner': 'Coder',
+    'extensions.proposal.otherApp': 'Not available in this app',
     'extensions.proposal.replaceBanner':
       'Replaces installed {id} (v{currentVersion}, {currentSource}) → v{nextVersion}',
     'extensions.proposal.dismiss': 'Dismiss',
@@ -4717,8 +4716,7 @@ export const messages = {
     'extensions.proposal.inspectCommands': '审查全部命令与提示词模板（{count}）',
     'extensions.proposal.insertTextLabel': '插入草稿',
     'extensions.proposal.prepareSkillLabel': '准备 Skill：{provider} / {key}',
-    'extensions.proposal.surfaceCode': 'Coder',
-    'extensions.proposal.surfacePartner': 'Coder',
+    'extensions.proposal.otherApp': '当前应用不可用',
     'extensions.proposal.replaceBanner':
       '将替换已安装扩展 {id}（v{currentVersion}，来源：{currentSource}）→ v{nextVersion}',
     'extensions.proposal.dismiss': '忽略',

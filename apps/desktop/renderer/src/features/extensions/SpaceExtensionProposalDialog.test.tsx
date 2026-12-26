@@ -96,6 +96,47 @@ test('SpaceExtensionProposalCard renders live preview pills, menu groups, templa
   assert.doesNotMatch(html, /space-extension-proposal-replace-warning/);
 });
 
+test('extension previews show only applicable actions while retaining every command for inspection', () => {
+  const proposal = makeProposal(false);
+  const { commands, contributes } = proposal.manifest;
+  commands.push({
+    id: 'other',
+    title: 'Other workspace command',
+    action: { type: 'composer.insertText', text: 'Other template' },
+    surfaces: ['partner'],
+  });
+  proposal.inspection.commandCount = commands.length;
+  contributes.composerMenus[0]!.commands.push('other');
+  contributes.composerQuickActions.push({ command: 'other' });
+  contributes.commandPalette.push({ command: 'other' });
+  contributes.composerMenus.push({
+    id: 'other-menu',
+    title: 'Other menu',
+    commands: ['diff-check'],
+    surfaces: ['partner'],
+  });
+
+  const html = renderToStaticMarkup(
+    <I18nProvider>
+      <SpaceExtensionProposalCard
+        proposal={proposal}
+        totalCount={1}
+        busy={false}
+        error={null}
+        onApply={() => {}}
+        onDismiss={() => {}}
+      />
+    </I18nProvider>,
+  );
+  const [preview, details] = html.split('<details');
+  assert.match(preview!, /Diff Check/);
+  assert.doesNotMatch(preview!, /Other workspace command|Other menu/);
+  assert.doesNotMatch(html, /(Space|Coder) · \1/);
+  assert.match(details!, /Other workspace command/);
+  assert.match(details!, /Other template/);
+  assert.match(details!, /Not available in this app|当前应用不可用/);
+});
+
 test('SpaceExtensionProposalCard shows replacement warning banner when replacing an existing extension', () => {
   const html = renderToStaticMarkup(
     <I18nProvider>

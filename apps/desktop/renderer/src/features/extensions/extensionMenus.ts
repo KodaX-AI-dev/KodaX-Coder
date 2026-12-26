@@ -1,15 +1,16 @@
 import {
+  DESKTOP_SURFACE,
   buildExtensionMenuModel,
   isApplicationMenuCommandVisible,
   type ExtensionMenuDispatchPayloadT,
   type SpaceExtensionCommandActionT,
   type SpaceExtensionSurfaceHomePrefsT,
-  type SpaceExtensionSurfaceScopeT,
   type SpaceExtensionUiCatalogEntryT,
   type Surface,
 } from '@kodax-space/space-ipc-schema';
 import {
   dispatchExtensionCommand,
+  matchesExtensionSurface,
   type ExtensionCommandCatalogSource,
   type ExtensionCommandRejectionReason,
   type ResolvedExtensionCommand,
@@ -268,17 +269,6 @@ export interface ExtensionMenuPreviewGroup {
   readonly commands: readonly ExtensionMenuPreviewCommand[];
 }
 
-const ALL_SURFACES: readonly Surface[] = ['code', 'partner'];
-
-function intersectPreviewSurfaces(
-  a: SpaceExtensionSurfaceScopeT | undefined,
-  b: SpaceExtensionSurfaceScopeT | undefined,
-): readonly Surface[] {
-  const left = a ?? ALL_SURFACES;
-  const right = b ?? ALL_SURFACES;
-  return left.filter((surface) => right.includes(surface));
-}
-
 /**
  * Projects read-only `applicationMenus` group & command preview metadata for Settings (Story 7).
  * Produces zero executable callbacks and never reads real drafts, history, or sessions.
@@ -293,18 +283,17 @@ export function projectExtensionMenuPreviews(
     const commandById = new Map(entry.commands.map((cmd) => [cmd.id, cmd]));
     const projected: ExtensionMenuPreviewGroup[] = [];
     for (const group of groups) {
+      if (!matchesExtensionSurface(group.surfaces, DESKTOP_SURFACE)) continue;
       const commands: ExtensionMenuPreviewCommand[] = [];
       for (const cmdId of group.commands) {
         const cmd = commandById.get(cmdId);
-        if (!cmd) continue;
-        const surfaces = intersectPreviewSurfaces(cmd.surfaces, group.surfaces);
-        if (surfaces.length === 0) continue;
+        if (!cmd || !matchesExtensionSurface(cmd.surfaces, DESKTOP_SURFACE)) continue;
         commands.push({
           id: cmd.id,
           title: cmd.title,
           ...(cmd.description ? { description: cmd.description } : {}),
           actionType: cmd.action.type,
-          surfaces,
+          surfaces: [DESKTOP_SURFACE],
         });
       }
       if (commands.length > 0) {
@@ -312,7 +301,7 @@ export function projectExtensionMenuPreviews(
           id: group.id,
           title: group.title,
           extensionName: entry.extensionName,
-          surfaces: group.surfaces ?? ALL_SURFACES,
+          surfaces: [DESKTOP_SURFACE],
           commands,
         });
       }
