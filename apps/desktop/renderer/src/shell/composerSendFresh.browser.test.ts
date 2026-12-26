@@ -147,7 +147,9 @@ test(
   async (t) => {
     const { page, editor, errors } = await openComposer(t);
     await editor.fill(' C');
-    await editor.press('Home');
+    // Move over the two characters. Home scrolls the document on macOS.
+    await editor.press('ArrowLeft');
+    await editor.press('ArrowLeft');
     await page.keyboard.type('A');
     await page.waitForFunction(() => window.getSelection()?.anchorOffset === 1);
     await page.clock.install();
