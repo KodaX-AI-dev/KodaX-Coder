@@ -1594,7 +1594,7 @@ export const messages = {
     'settings.providers.description': 'Models, API keys, default provider, and custom endpoints.',
     'settings.runtime': 'Runtime',
     'settings.runtime.description':
-      'Coder mode, command sandbox, KodaX config, MCP storage, skills, and context compaction.',
+      'Coding, Agent and Script, command sandbox, KodaX configuration, MCP storage, skills, and context compaction.',
     'settings.diagnostics': 'Diagnostics',
     'settings.diagnostics.title': 'Diagnostic export',
     'settings.diagnostics.description':
@@ -1672,7 +1672,7 @@ export const messages = {
     'license.edition.enterprise': 'Enterprise',
     'license.kind.evaluation': 'Evaluation',
     'license.kind.commercial': 'Commercial',
-    'license.kind.partner': 'Coder',
+    'license.kind.partner': 'Business partner',
     'license.kind.dev': 'Development',
     'license.kind.test': 'Test',
     'license.source.none': 'None',
@@ -7532,7 +7532,7 @@ export const messages = {
       'Auto 沙箱优先；完全访问直接在宿主机执行，但连接器范围与写入审核仍然有效。',
     'settings.runtime': '运行时',
     'settings.runtime.description':
-      'Coder 模式、命令沙箱、KodaX 配置、MCP 存储、技能和上下文压缩。',
+      'Coding、Agent 与 Script、命令沙箱、KodaX 配置、MCP 存储、技能和上下文压缩。',
     'settings.sandbox.title': '命令沙箱（ASRT）',
     'settings.sandbox.description':
       '查看 doctor 确认的命令隔离状态，并在确有需要时显式完成一次性设置。',

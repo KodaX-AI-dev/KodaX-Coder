@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { messages } from '../../i18n/messages.js';
 import { legacySettingsTab, resolveSettingsPage } from './settingsNavigation.js';
 
 test('legacy settings inputs keep their documented destinations', () => {
@@ -26,4 +27,9 @@ test('internal resource pages remain distinct while automation observes legacy c
   assert.equal(legacySettingsTab('providers'), 'providers');
   assert.equal(legacySettingsTab('extensions'), 'extensions');
   assert.equal(legacySettingsTab('diagnostics'), 'diagnostics');
+});
+
+test('About identifies the partner license category independently of the desktop name', () => {
+  assert.match(messages['en-US']['license.kind.partner'], /partner/i);
+  assert.match(messages['zh-CN']['license.kind.partner'], /合作伙伴/);
 });
