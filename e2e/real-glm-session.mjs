@@ -1,7 +1,7 @@
 // Playwright Electron — 真实跑通 GLM-5.1 session
 //
 // 步骤：
-//   1. 启动 Electron (dev mode, 连 Vite http://127.0.0.1:5173)
+//   1. 启动 Electron (dev mode, 连 Vite http://127.0.0.1:5174)
 //   2. 在 main 端 stub electron.dialog.showOpenDialog → 返回 repoRoot
 //   3. renderer: 点 + → Add folder → 自动切到 repoRoot 作 project
 //   4. 切 provider picker → zhipu-coding；effort = Medium
@@ -16,6 +16,7 @@ import fs from 'node:fs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
+const viteUrl = `http://127.0.0.1:${Number(process.env.KODAX_CODER_DEV_PORT ?? '5174')}`;
 const SHOT_DIR = 'c:/tmp/glm-session';
 fs.mkdirSync(SHOT_DIR, { recursive: true });
 
@@ -33,7 +34,7 @@ async function main() {
     cwd: repoRoot,
     env: {
       ...childEnv,
-      VITE_DEV_SERVER_URL: 'http://127.0.0.1:5173',
+      VITE_DEV_SERVER_URL: viteUrl,
       NODE_ENV: 'development',
     },
     timeout: 30_000,
@@ -49,7 +50,7 @@ async function main() {
   console.log('[e2e] dialog stub installed');
 
   // dev 模式会 openDevTools({mode:'detach'}) — firstWindow() 可能拿到 DevTools。
-  // 通过 URL 区分：app 是 http://127.0.0.1:5173；DevTools 是 devtools:// 协议
+  // 通过 URL 区分：app 是 http://127.0.0.1:5174；DevTools 是 devtools:// 协议
   let win = null;
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
@@ -57,7 +58,7 @@ async function main() {
     for (const w of windows) {
       const url = w.url();
       if (
-        url.startsWith('http://127.0.0.1:5173') ||
+        url.startsWith(viteUrl + '/') ||
         url.startsWith('app://space/') ||
         url.startsWith('file://')
       ) {

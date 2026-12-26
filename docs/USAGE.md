@@ -1,6 +1,6 @@
 # Running KodaX Coder
 
-Use `npm ci --include=dev` from the repository root. The lockfile pins the published SDK. The development command `npm run dev` starts Vite and the Electron main process. A C++ compiler, Python and platform build tools may be needed for SQLite and terminal bindings. On Windows, install the Desktop development with C++ workload from Visual Studio Build Tools. On macOS, install the Xcode command line tools.
+Use `npm ci --include=dev` from the repository root. The lockfile pins the published SDK. The development command `npm run dev` starts Vite and the Electron main process. Coder uses port 5174 so it can run alongside Space on port 5173. Set `KODAX_CODER_DEV_PORT` to select a different local port. A C++ compiler, Python and platform build tools may be needed for SQLite and terminal bindings. On Windows, install the Desktop development with C++ workload from Visual Studio Build Tools. On macOS, install the Xcode command line tools.
 
 ## Choose a profile
 

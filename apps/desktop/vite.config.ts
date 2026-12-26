@@ -25,7 +25,7 @@ export default defineConfig({
     include: ['@xterm/xterm', '@xterm/addon-fit', '@xterm/addon-web-links'],
   },
   server: {
-    port: 5173,
+    port: Number(process.env.KODAX_CODER_DEV_PORT ?? '5174'),
     strictPort: true,
     host: '127.0.0.1',
   },

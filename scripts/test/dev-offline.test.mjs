@@ -43,12 +43,16 @@ test('development launches Vite and Electron without preparing network connector
     });
     const file = path.join(directory, 'dev.mjs');
     await writeFile(file, output.outputFiles[0].text);
-    const stdout = execFileSync(process.execPath, [file], {
-      encoding: 'utf8',
-      timeout: 5000,
-      windowsHide: true,
-    });
-    assert.match(stdout, /spawn:.*vite/);
+    const launch = (port) =>
+      execFileSync(process.execPath, [file], {
+        env: { KODAX_SPACE_DEV_PORT: '5173', KODAX_CODER_DEV_PORT: port },
+        encoding: 'utf8',
+        timeout: 5000,
+        windowsHide: true,
+      });
+    const stdout = launch();
+    assert.match(stdout, /spawn:.*vite.*"--port","5174"/);
+    assert.match(launch('5281'), /spawn:.*vite.*"--port","5281"/);
     assert.match(stdout, /spawn:\["dist-electron"\]/);
     assert.doesNotMatch(stdout, /prepare-feishu/);
   } finally {

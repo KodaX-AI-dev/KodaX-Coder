@@ -43,9 +43,9 @@ function resolveViteBin() {
 const VITE_BIN = resolveViteBin();
 
 const VITE_HOST = '127.0.0.1';
-const VITE_PORT = Number.parseInt(process.env.KODAX_SPACE_DEV_PORT ?? '5173', 10);
+const VITE_PORT = Number.parseInt(process.env.KODAX_CODER_DEV_PORT ?? '5174', 10);
 if (!Number.isInteger(VITE_PORT) || VITE_PORT < 1 || VITE_PORT > 65_535) {
-  console.error('[dev] KODAX_SPACE_DEV_PORT must be an integer between 1 and 65535.');
+  console.error('[dev] KODAX_CODER_DEV_PORT must be an integer between 1 and 65535.');
   process.exit(1);
 }
 const VITE_URL = `http://${VITE_HOST}:${VITE_PORT}`;
@@ -165,7 +165,7 @@ process.on('SIGTERM', () => shutdown(0));
 
 // A stale Vite process on the selected port makes wait-on succeed before this run's Vite has
 // started. Electron then opens against the stale server and the new Vite exits
-// with "Port 5173 is already in use", which presents as a blank window.
+// with "Port 5174 is already in use", which presents as a blank window.
 if (await isPortOpen(VITE_HOST, VITE_PORT)) {
   console.error(
     `[dev] ${VITE_URL} is already in use. Stop the stale dev server, then run npm run dev again.`,
