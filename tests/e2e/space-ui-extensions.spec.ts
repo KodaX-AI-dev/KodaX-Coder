@@ -1133,6 +1133,7 @@ test('F155: pure declarative quick-action extensions transform Space dynamically
     await page.getByTestId('extension-quick-actions-more').click();
     await moreMenu.getByRole('menuitem', { name: /代码审查/ }).first().click();
     await expect(composer).toHaveText(/工作草稿[\s\S]*请审查当前改动或指定代码/);
+    await composer.click();
     await composer.press(selectAllKey);
     await page.keyboard.insertText('保留我选中的用户文字');
     await expect(composer).toHaveText('保留我选中的用户文字');

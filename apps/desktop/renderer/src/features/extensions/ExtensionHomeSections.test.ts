@@ -405,7 +405,10 @@ test(
       assert.ok(afterSelectionInsert.includes('0'), afterSelectionInsert);
 
       // 3. Slash draft protection: active "/review" draft is NOT overwritten
-      await composer.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
+      // Template insertion restores the caret on the next animation frame.
+      // Click the settled editor before selecting the new multi-line draft.
+      await composer.click();
+      await composer.press('ControlOrMeta+a');
       await page.keyboard.insertText('/review');
       assert.equal((await composer.innerText()).trim(), '/review');
       await card0.click();
